@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ナゲルゾーP 小型版</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f5c40">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<nav aria-label="投稿カードの一覧">
+  <div class="brand"><img alt="" src="icon-192.png"><h1>ナゲルゾーP 小型版<small>まとめて書いて、開いて投稿</small></h1></div>
+  <div class="new"><button id="newA">＋ 告知</button><button id="newW">＋ 作品</button></div>
+  <div id="list"></div>
+  <div class="foot"><button id="install" hidden>ホーム画面に置く</button><button id="setb">設定</button></div>
+</nav>
+<main id="main"></main>
+</div>
+<div id="toast" role="status" hidden></div>
+
+<dialog id="dset" aria-labelledby="hs">
+  <h2 id="hs">設定</h2>
+  <p class="hint">この端末のブラウザの中だけに残る。</p>
+  <label class="f"><span class="cap">Misskeyのサーバー</span><input id="sv" inputmode="url" autocapitalize="off" placeholder="misskey.io"></label>
+  <label class="f"><span class="cap">DiscordのチャンネルのURL</span><input id="dc" inputmode="url" autocapitalize="off" placeholder="https://discord.com/channels/…"></label>
+  <label class="f"><span class="cap">いつもの素材フォルダのリンク</span><input id="mf" inputmode="url" autocapitalize="off" placeholder="https://drive.google.com/drive/folders/…"></label>
+  <p class="hint">カードに素材のリンクがないとき、ここを開く。</p>
+  <label class="f"><span class="cap">Geminiの鍵（翻訳に使う）</span><input id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <p class="w bad" id="serr" hidden></p>
+  <div class="row"><button class="go" id="saveset">保存</button><button data-close>閉じる</button></div>
+</dialog>
+
+<dialog id="dadd" aria-labelledby="ha">
+  <h2 id="ha">投稿先を足す</h2>
+  <div class="pick" id="pick"></div>
+  <p class="hint">一覧にないサイトは、名前と投稿画面のURLを入れる。</p>
+  <label class="f"><span class="cap">サイトの名前</span><input id="cn"></label>
+  <label class="f"><span class="cap">投稿画面のURL</span><input id="cu" inputmode="url" autocapitalize="off" placeholder="https://"></label>
+  <p class="w bad" id="cerr" hidden>名前と、https:// で始まるURLを入れてほしい。</p>
+  <div class="row"><button class="go" id="addc">足す</button><button data-close>閉じる</button></div>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

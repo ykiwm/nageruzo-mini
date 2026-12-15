@@ -1,0 +1,232 @@
+import { webUrl, parseShare, translate } from './lib.js';
+
+const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=()=>Math.random().toString(36).slice(2,9);
+const SITES={
+  misskey:{n:'Misskey',l:'ja',fill:1},
+  bluesky:{n:'Bluesky',l:'en',fill:1,max:300},
+  discord:{n:'Discord',l:'ja'},
+  youtube:{n:'YouTube',l:'ja',u:'https://studio.youtube.com/'},
+  xfolio:{n:'Xfolio',l:'ja',u:'https://xfolio.jp/'},
+  cara:{n:'Cara',l:'en',u:'https://cara.app/'},
+  note:{n:'note',l:'ja',u:'https://note.com/notes/new'}
+};
+const site=(k,memo='',done=false)=>({id:uid(),k,l:SITES[k].l,memo,done});
+const p2=n=>String(n).padStart(2,'0');
+const local=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+const noon=add=>{const d=new Date();d.setDate(d.getDate()+add);d.setHours(12,0,0,0);return local(d)};
+const card=o=>({id:uid(),name:'',ja:'',en:'',url:'',at:'',mat:'',sites:[],...o});
+const ANN=()=>['misskey','bluesky','discord'].map(k=>site(k));
+const WORK=()=>['youtube','xfolio','cara','note','misskey','bluesky'].map(k=>site(k));
+
+// 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定 }
+const SET={sv:'misskey.io',dc:'',mat:'',gk:''};
+function load(){
+  let raw=null;
+  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards))return {...v,set:{...SET,...v.set}}}
+  catch{try{localStorage.setItem(KEY+'-broken',raw)}catch{}}   // 読めない控えは捨てずに脇へ退ける
+  return {cards:[],cur:null,set:{...SET}};
+}
+let S=load();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{toast('端末に保存できなかった。空き容量を確かめてほしい')}};
+const cur=()=>S.cards.find(c=>c.id===S.cur)||S.cards[0];
+
+const nameOf=s=>s.k==='x'?s.n:SITES[s.k].n;
+const count=t=>window.Intl&&Intl.Segmenter?[...new Intl.Segmenter('ja').segment(t)].length:[...t].length;
+const text=(c,s)=>[(s.l==='en'?c.en:c.ja).trim(),c.url.trim()].filter(Boolean).join('\n\n');
+const href=(c,s)=>{
+  const q=encodeURIComponent(text(c,s));
+  if(s.k==='misskey')return `https://${S.set.sv}/share?text=${q}`;
+  if(s.k==='bluesky')return `https://bsky.app/intent/compose?text=${q}`;
+  if(s.k==='discord')return S.set.dc||'https://discord.com/channels/@me';
+  return s.k==='x'?s.u:SITES[s.k].u;
+};
+const state=c=>{
+  const d=c.sites.filter(s=>s.done).length,all=c.sites.length>0&&d===c.sites.length;
+  return {d,all,due:!all&&!!c.at&&new Date(c.at)<=new Date()};
+};
+const when=at=>{
+  if(!at)return '日時なし';
+  const d=new Date(at),t=new Date();
+  const days=Math.round((new Date(d).setHours(0,0,0,0)-t.setHours(0,0,0,0))/864e5);
+  return ({'0':'今日','1':'明日','-1':'昨日'}[days]||`${d.getMonth()+1}/${d.getDate()}`)+` ${d.getHours()}:${p2(d.getMinutes())}`;
+};
+const calUrl=c=>{
+  if(!c.at)return '#';
+  const f=d=>local(d).replace(/[-:]/g,'')+'00',a=new Date(c.at),b=new Date(+a+6e5);
+  const q=new URLSearchParams({action:'TEMPLATE',text:`告知：${c.name||'名前なし'}`,dates:`${f(a)}/${f(b)}`,
+    details:`投稿先：${c.sites.map(nameOf).join('、')}\nカードを開く：${location.origin}${location.pathname}#c=${c.id}`});
+  try{q.set('ctz',Intl.DateTimeFormat().resolvedOptions().timeZone)}catch{}
+  return 'https://calendar.google.com/calendar/render?'+q;
+};
+
+let timer;
+function toast(m,label,fn){
+  const t=$('#toast');t.innerHTML=`<span>${esc(m)}</span>`;
+  if(label){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{t.hidden=true;fn()};t.append(b)}
+  t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,label?8000:4500);
+}
+// 画面が切り替わる前に済ませたいので、まずその場で終わるやり方でコピーする
+function copy(v){
+  const a=document.createElement('textarea'),back=document.activeElement;
+  a.value=v;a.readOnly=true;a.style.cssText='position:fixed;top:0;left:0;opacity:0';
+  document.body.append(a);a.select();let ok=false;
+  try{ok=document.execCommand('copy')}catch{}
+  a.remove();back?.focus?.({preventScroll:true});
+  return ok?Promise.resolve(true):(navigator.clipboard?.writeText(v)??Promise.reject()).then(()=>true,()=>false);
+}
+
+function list(){
+  const rank=c=>{const s=state(c);return s.due?0:s.all?3:c.at?1:2};
+  const a=[...S.cards].sort((x,y)=>rank(x)-rank(y)||(x.at||'').localeCompare(y.at||''));
+  $('#list').innerHTML=a.map(c=>{const s=state(c);
+    return `<button data-c="${c.id}" class="${s.due?'due':''}" aria-current="${c===cur()}"><b>${esc(c.name)||'名前なし'}</b><span><span>${s.due?'告知の時刻':when(c.at)}</span><span>${s.all?'すべて開いた':`開いた ${s.d}/${c.sites.length}`}</span></span></button>`}).join('');
+}
+function notes(c){   // 入力のたびに変わる所だけを書き直す（日本語入力を途切れさせないため）
+  for(const s of c.sites){
+    const li=$(`li[data-s="${s.id}"]`);if(!li)continue;
+    const go=li.querySelector('a');go.href=href(c,s);go.textContent=s.done?'開いた':SITES[s.k]?.fill?'開く':'コピーして開く';li.classList.toggle('ok',s.done);
+    const w=li.querySelector('.w'),n=count(text(c,s)),max=SITES[s.k]?.max;
+    let m='',bad=true;
+    if(!(s.l==='en'?c.en:c.ja).trim())m=`${s.l==='en'?'英語':'日本語'}の文章がまだ空`;
+    else if(max&&n>max)m=`${max}字を${n-max}字超えている`;
+    else{bad=false;m=SITES[s.k]?.fill?`文章が入った投稿画面を開く（${n}${max?'/'+max:''}字）`:'文章をコピーして開く。投稿画面で貼り付ける'}
+    w.textContent=m;w.classList.toggle('bad',bad);
+  }
+  const own=webUrl(c.mat),base=webUrl(S.set.mat),mg=$('#matgo');
+  mg.hidden=!own&&!base;if(own||base)mg.href=own||base;
+  mg.textContent=own?'素材を開く':'いつものフォルダを開く';
+  $('#matw').textContent=own||base?'':'リンクを貼ると、開くボタンが出る。設定で「いつものフォルダ」も決められる。';
+  const cal=$('#cal');if(cal){cal.href=calUrl(c);cal.hidden=!c.at;$('#clr').hidden=!c.at}
+  $('#due').hidden=!state(c).due;$('.cols').classList.toggle('late',state(c).due);
+}
+function row(s,i,n){
+  return `<li data-s="${s.id}" class="${s.done?'ok':''}">
+  <div class="mv"><button data-a="up" aria-label="${esc(nameOf(s))}を上へ" ${i?'':'disabled'}>▲</button><button data-a="down" aria-label="${esc(nameOf(s))}を下へ" ${i<n-1?'':'disabled'}>▼</button></div>
+  <div><div class="l1"><strong>${esc(nameOf(s))}</strong>
+    <button class="lang" data-a="lang" aria-label="使う文章を切り替える。今は${s.l==='en'?'英語':'日本語'}">${s.l==='en'?'英語':'日本語'}</button>
+    <a class="btn go" data-a="open" target="_blank" rel="noopener" href="#"></a></div>
+  <p class="w"></p>
+  <div class="l2"><input data-a="memo" aria-label="${esc(nameOf(s))}のメモ" placeholder="メモ" value="${esc(s.memo)}"><button class="back" data-a="undo" aria-label="${esc(nameOf(s))}を開いた印を消す">印を消す</button><button data-a="del" aria-label="${esc(nameOf(s))}を外す">外す</button></div></div></li>`;
+}
+function sites(){const c=cur();$('#sites').innerHTML=c.sites.map((s,i)=>row(s,i,c.sites.length)).join('');notes(c);list();save()}
+function main(){
+  const c=cur();
+  if(!c){$('#main').innerHTML='<h2>まだカードがない</h2><p class="hint">「＋ 告知」か「＋ 作品」を押すと、新しいカードができる。<br>初めて使うときは、先に「設定」でMisskeyのサーバーとGeminiの鍵を入れておく。</p>';list();save();return}
+  const ta=(k,t)=>`<div class="f"><div class="hd"><label for="t-${k}">${t}</label>${k==='en'?'<button id="tr">日本語から翻訳</button>':''}<button data-copy="${k}">コピー</button></div><textarea data-f="${k}" id="t-${k}">${esc(c[k])}</textarea></div>`;
+  $('#main').innerHTML=`<p class="alert" id="due" hidden>告知の時刻になった。投稿先を上から順に開いて投稿する。</p>
+  <div class="top"><label><span class="cap">カードの名前<em>作品名や記事名</em></span><input data-f="name" id="t-name" value="${esc(c.name)}"></label><button data-copy="name">コピー</button><button id="rm">削除</button></div>
+  <div class="cols"><section aria-label="投稿の中身">
+    ${ta('ja','日本語')}${ta('en','英語')}
+    <div class="f"><label><span class="cap">共有するURL<em>文章の最後に付く</em></span><input data-f="url" id="t-url" inputmode="url" autocapitalize="off" placeholder="https://" value="${esc(c.url)}"></label></div>
+    <div class="f"><label><span class="cap">素材のフォルダ<em>ドライブなどのリンク</em></span><input data-f="mat" id="t-mat" autocapitalize="off" placeholder="フォルダのリンクを貼る" value="${esc(c.mat)}"></label><div class="row"><a class="btn go" id="matgo" target="_blank" rel="noopener"></a></div><p class="w" id="matw"></p></div>
+    <div class="f"><label><span class="cap">知らせてほしい日時</span><input type="datetime-local" data-f="at" id="t-at" value="${esc(c.at)}"></label>
+      <div class="row"><button data-noon="0">今日12:00</button><button data-noon="1">明日12:00</button><button id="clr">日時を消す</button><a class="btn go" id="cal" target="_blank" rel="noopener">カレンダーに入れる</a></div></div>
+  </section><section aria-label="投稿先" id="main-sites"><h2>投稿先</h2><p class="hint">上から順に開いて投稿する。一度開いたボタンは黒くなる。</p>
+    <ul id="sites"></ul><button id="add">＋ 投稿先を足す</button></section></div>`;
+  sites();
+}
+const addCard=c=>{S.cards.push(c);S.cur=c.id;main();scrollTo(0,0)};
+
+$('#newA').onclick=()=>{addCard(card({sites:ANN()}));$('#t-name').focus()};
+$('#newW').onclick=()=>{addCard(card({sites:WORK()}));$('#t-name').focus()};
+$('#list').onclick=e=>{const b=e.target.closest('[data-c]');if(b){S.cur=b.dataset.c;main();scrollTo(0,0)}};
+
+const M=$('#main');
+M.addEventListener('input',e=>{
+  const c=cur(),f=e.target.dataset.f;
+  if(f){c[f]=e.target.value;notes(c);list();save()}
+  else if(e.target.dataset.a==='memo'){c.sites.find(s=>s.id===e.target.closest('li').dataset.s).memo=e.target.value;save()}
+});
+M.addEventListener('click',e=>{
+  const b=e.target.closest('button,a');if(!b)return;
+  const c=cur(),d=b.dataset;
+  if(d.copy){if(!c[d.copy].trim())return toast('まだ空なので、コピーする物がない');copy(c[d.copy]).then(ok=>toast(ok?'コピーした':'コピーできなかった。長押しで選んでほしい'));return}
+  if(d.noon){c.at=noon(+d.noon);$('#t-at').value=c.at;notes(c);list();save();return}
+  if(b.id==='clr'){c.at=$('#t-at').value='';notes(c);list();save();return}
+  if(b.id==='tr')return doTranslate(c,b);
+  if(b.id==='add')return openAdd();
+  if(b.id==='rm'){const i=S.cards.indexOf(c);S.cards.splice(i,1);S.cur=S.cards[0]?.id;main();toast('カードを削除した','元に戻す',()=>{S.cards.splice(i,0,c);S.cur=c.id;main()});return}
+  const li=b.closest('li');if(!li)return;
+  const i=c.sites.findIndex(s=>s.id===li.dataset.s),s=c.sites[i];
+  if(d.a==='open'){const fill=SITES[s.k]?.fill;s.done=true;notes(c);list();save();copy(text(c,s)).then(ok=>toast(fill?`${nameOf(s)}の投稿画面を開く`:ok?`文章をコピーした。${nameOf(s)}で貼り付ける`:'コピーできなかった。文章の上の「コピー」を使ってほしい'))}
+  if(d.a==='undo'){s.done=false;notes(c);list();save();li.querySelector('a').focus()}
+  if(d.a==='up'||d.a==='down'){const j=i+(d.a==='up'?-1:1);[c.sites[i],c.sites[j]]=[c.sites[j],c.sites[i]];sites();
+    const q=$(`li[data-s="${s.id}"]`),k=q.querySelector(`[data-a=${d.a}]`);(k.disabled?q.querySelector('.mv button:not(:disabled)'):k)?.focus()}
+  if(d.a==='lang'){s.l=s.l==='en'?'ja':'en';sites();$(`li[data-s="${s.id}"] .lang`).focus()}
+  if(d.a==='del'){c.sites.splice(i,1);sites();toast(`${nameOf(s)}を外した`,'元に戻す',()=>{c.sites.splice(i,0,s);S.cur=c.id;main()})}
+});
+
+function openAdd(){
+  const c=cur(),left=Object.keys(SITES).filter(k=>!c.sites.some(s=>s.k===k));
+  $('#pick').innerHTML=left.map(k=>`<button data-k="${k}">${SITES[k].n}</button>`).join('')||'<span class="hint">いつものサイトはすべて入っている。</span>';
+  $('#cn').value=$('#cu').value='';$('#cerr').hidden=true;$('#dadd').showModal();
+}
+$('#pick').onclick=e=>{const k=e.target.dataset.k;if(k){cur().sites.push(site(k));$('#dadd').close();sites()}};
+$('#addc').onclick=()=>{
+  const n=$('#cn').value.trim();let u;try{u=new URL($('#cu').value.trim())}catch{}
+  if(!n||u?.protocol!=='https:'){$('#cerr').hidden=false;return}
+  cur().sites.push({id:uid(),k:'x',n,u:u.href,l:'ja',memo:'',done:false});$('#dadd').close();sites();
+};
+async function doTranslate(c,b){
+  if(!c.ja.trim())return toast('日本語の文章がまだ空');
+  if(!S.set.gk)return toast('翻訳には、Geminiの鍵が要る','設定を開く',openSet);
+  b.disabled=true;b.textContent='翻訳中…';
+  const put=v=>{   // 待つ間に別のカードへ移っていても、頼んだカードに入れる
+    const t=S.cards.find(x=>x.id===c.id);if(!t)return;
+    t.en=v;save();list();
+    if(cur()===t){$('#t-en').value=v;notes(t)}
+  };
+  try{
+    const en=await translate(c.ja.trim(),S.set.gk),old=(S.cards.find(x=>x.id===c.id)||c).en;put(en);
+    if(old.trim()&&old!==en)toast('英語の文章を入れ替えた','元に戻す',()=>put(old));else toast('英語の文章を入れた');
+  }catch(err){toast(err.message)}
+  b.disabled=false;b.textContent='日本語から翻訳';
+}
+
+function openSet(){const s=S.set;$('#sv').value=s.sv;$('#dc').value=s.dc;$('#mf').value=s.mat;$('#gk').value=s.gk;$('#serr').hidden=true;$('#dset').showModal()}
+$('#setb').onclick=openSet;
+$('#saveset').onclick=()=>{
+  const v=id=>$(id).value.trim();
+  const sv=v('#sv').replace(/^https?:\/\//,'').replace(/\/.*$/,'')||SET.sv,dc=v('#dc'),mf=v('#mf');
+  const bad=!/^[\w.-]+\.[a-z]{2,}$/i.test(sv)?'Misskeyのサーバーは misskey.io のような形で入れてほしい'
+    :dc&&!/^https:\/\/(\w+\.)?discord\.com\//.test(dc)?'DiscordのURLは https://discord.com/ で始まる物を入れてほしい'
+    :mf&&!webUrl(mf)?'素材フォルダは https:// で始まるリンクを入れてほしい':'';
+  $('#serr').textContent=bad;$('#serr').hidden=!bad;if(bad)return;
+  S.set={sv,dc,mat:webUrl(mf),gk:v('#gk')};save();
+  $('#dset').close();main();toast('設定を保存した');
+};
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+setInterval(()=>{list();const c=cur();if(c)notes(c)},30000);
+
+// 別の窓（Chromeのタブとホーム画面のアプリなど）で変えた中身に合わせる
+addEventListener('storage',e=>{if(e.key===KEY){S=load();main()}});
+
+// カレンダーの予定から「#c=カードのid」で開かれたとき
+function fromHash(){
+  const id=location.hash.match(/^#c=(\w+)$/)?.[1];if(!id)return;
+  history.replaceState(null,'',location.pathname);
+  if(S.cards.some(c=>c.id===id))S.cur=id;else toast('そのカードは、この端末には見つからなかった');
+}
+addEventListener('hashchange',()=>{fromHash();main()});
+
+// 記事の「共有」から開かれたとき
+function fromShare(){
+  const got=parseShare(new URLSearchParams(location.search));
+  if(location.search)history.replaceState(null,'',location.pathname);   // 読み直しで二重に作らないため
+  if(!got)return;
+  const same=got.url&&S.cards.find(c=>c.url.trim()===got.url);
+  if(same){S.cur=same.id;toast('同じURLのカードがあったので、それを開いた');return}
+  const c=card({name:got.name.slice(0,120),url:got.url,sites:ANN()});S.cards.push(c);S.cur=c.id;
+  toast(got.url?'共有されたURLでカードを作った':'共有された文章にURLが無かった。題名だけ入れた');
+}
+
+// ホーム画面に置くと、記事の「共有」の行き先に出るようになる
+let ask;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('#install').hidden=false});
+$('#install').onclick=()=>{$('#install').hidden=true;ask?.prompt()};
+navigator.serviceWorker?.register('sw.js').catch(()=>{});
+navigator.storage?.persist?.().catch(()=>{});   // 端末の空きが減っても消されにくくする
+
+fromHash();fromShare();main();
