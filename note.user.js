@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         ナゲルゾーPへ送る（note・試し）
+// @name         ナゲルゾーPへ送る（note）
 // @namespace    https://ykiwm.github.io/nageruzo-mini/
-// @version      0.1
-// @description  noteの記事から題名・URL・公開日時を読み、ナゲルゾーP 小型版へ渡せるかを試す
+// @version      1.0
+// @description  noteの予約記事の画面にボタンを足し、題名・URL・公開日時をナゲルゾーP 小型版へ渡す
 // @match        https://note.com/*
 // @grant        none
 // @noframes
@@ -15,70 +15,98 @@
 (() => {
   'use strict';
   const APP = 'ykiwm.github.io/nageruzo-mini/';
+  const KEY = 'nageruzo-webapk';   // 小型版の「アプリの名前」。入っていれば共有の画面を通らずに開く
   const ARTICLE = /^\/[^/]+\/n\/n[0-9a-z]+/;
 
+  const byText = t => [...document.querySelectorAll('button,a')].filter(b => b.textContent.includes(t));
+  // 「共有用リンクをコピー」は「…」のメニューにもあるので、「公開リンクをコピー」のすぐ近くの物を選ぶ
+  function findSpot() {
+    const pub = byText('公開リンクをコピー')[0];
+    if (!pub) return null;
+    let box = pub.parentElement;
+    for (let i = 0; i < 3 && box; i++, box = box.parentElement) {
+      const hit = byText('共有用リンクをコピー').find(b => box.contains(b));
+      if (hit) return hit;
+    }
+    return pub;
+  }
   function read() {
-    const body = document.body.innerText;
     // 記事の題名にも日付が入ることがあるので、「公開日時」「公開予定」に続く物だけを見る
-    const m = body.match(/公開(?:日時|予定)[\s：:]*(\d{4})年(\d{1,2})月(\d{1,2})日\s*(\d{1,2}):(\d{2})/);
+    const m = document.body.innerText.match(/公開(?:日時|予定)[\s：:]*(\d{4})年(\d{1,2})月(\d{1,2})日\s*(\d{1,2}):(\d{2})/);
     const p = v => v.padStart(2, '0');
     const path = location.pathname.match(ARTICLE)?.[0];
     return {
       title: (document.querySelector('h1')?.innerText || '').replace(/\s+/g, ' ').trim(),
       at: m ? `${m[1]}-${p(m[2])}-${p(m[3])} ${p(m[4])}:${m[5]}` : '',
       // ?以降には下書きを見せるための合言葉が付くことがあるので、必ず落とす
-      url: path ? location.origin + path : '',
-      spot: [...document.querySelectorAll('button,a')].some(b => b.textContent.includes('共有用リンクをコピー'))
+      url: path ? location.origin + path : ''
     };
   }
   const message = d => [d.title, d.at && `公開日時 ${d.at}`].filter(Boolean).join('\n');
+  const getApp = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+  const setApp = v => { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); return true; } catch { return false; } };
 
-  const host = document.createElement('div');
-  host.id = 'nageruzo-test';
+  const host = document.createElement('span');
+  host.id = 'nageruzo-send';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
-    :host{all:initial}
-    section{position:fixed;left:12px;bottom:12px;z-index:2147483647;width:min(420px,calc(100vw - 24px));box-sizing:border-box;padding:14px;border-radius:12px;background:#0f5c40;color:#fff;font:15px/1.5 sans-serif;box-shadow:0 4px 20px #0008}
-    b{font-size:16px}dl{margin:8px 0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px}dt{color:#cfe8da}dd{margin:0;overflow-wrap:anywhere}
-    .r{display:flex;gap:8px;flex-wrap:wrap}
-    button,a{flex:1 1 auto;min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:0;border-radius:8px;background:#b4ec7a;color:#0b2a1c;font:700 15px sans-serif;text-decoration:none}
-    #x{flex:none;background:#0a4630;color:#fff}p{margin:8px 0 0;font-weight:700}p:empty{display:none}
-  </style><section><b>ナゲルゾーPへ渡す試し</b>
-    <dl><dt>題名</dt><dd id="t"></dd><dt>公開日時</dt><dd id="d"></dd><dt>URL</dt><dd id="u"></dd><dt>置き場所</dt><dd id="s"></dd></dl>
-    <div class="r"><button id="a">A 共有で渡す</button><a id="b">B Chromeで開く</a><button id="x">閉じる</button></div><p id="m" role="status"></p></section>`;
+    :host{all:initial;display:inline-block;vertical-align:middle;margin:4px 12px}
+    .r{display:inline-flex;gap:6px}
+    button{min-height:44px;box-sizing:border-box;padding:8px 16px;border:0;border-radius:8px;background:#0f5c40;color:#fff;font:700 15px/1.3 sans-serif;cursor:pointer}
+    #set{padding:8px 12px;background:#0a4630}
+    #box{position:fixed;left:12px;bottom:12px;z-index:2147483647;width:min(480px,calc(100vw - 24px));box-sizing:border-box;padding:16px;border-radius:12px;background:#0f5c40;color:#fff;font:15px/1.6 sans-serif;box-shadow:0 4px 20px #0008}
+    #box p{margin:0 0 8px}#box b{font-size:16px}#form p{font-size:14px}
+    input{width:100%;min-height:44px;box-sizing:border-box;margin:0 0 10px;padding:8px 10px;border:0;border-radius:8px;background:#fff;color:#10211a;font:15px sans-serif}
+    #box button{background:#b4ec7a;color:#0b2a1c}#box #close,#box #clear{background:#0a4630;color:#fff}
+    [hidden]{display:none!important}
+  </style><span class="r"><button id="send">ナゲルゾーPへ</button><button id="set" aria-label="ナゲルゾーPへの送り方の設定">設定</button></span>
+  <div id="box" hidden><p id="msg" role="status"></p>
+    <div id="form"><p><b>共有の画面を通らずに開く</b></p>
+      <p>1. Chromeのアドレス欄に chrome://webapks と入れて開く。<br>2. 「ナゲルゾーP」の所の Package name（org.chromium.webapk. で始まる文字）をコピーする。<br>3. 下に貼って保存する。空にすると、共有の画面に戻る。</p>
+      <input id="pkg" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="org.chromium.webapk.…"></div>
+    <div class="r"><button id="save">保存</button><button id="clear">共有に戻す</button><button id="close">閉じる</button></div></div>`;
   const $ = id => root.getElementById(id);
-
-  let now = {}, shut = '';
-  function update() {
-    // 記事と予約のページだけに出す。閉じたページでは、移るまで出さない
-    const here = location.pathname;
-    const d = shut === here ? null : read();
-    if (!d || !(d.url || d.at)) { host.remove(); return; }
-    if (!host.isConnected) { $('m').textContent = ''; document.body.append(host); }
-    if (JSON.stringify(d) === JSON.stringify(now)) return;
-    now = d;
-    $('t').textContent = d.title || '読めなかった';
-    $('d').textContent = d.at || '見当たらない（公開済みの記事なら、これでよい）';
-    $('u').textContent = d.url || `読めなかった（${here}）`;
-    $('s').textContent = d.spot ? '「共有用リンクをコピー」の隣に置ける' : 'ボタンの隣には置けない（公開済みの記事なら、これでよい）';
-    const q = new URLSearchParams({ title: d.title, text: message(d), url: d.url });
-    $('b').href = `intent://${APP}?${q}#Intent;scheme=https;package=com.android.chrome;end`;
+  function show(msg, form) {
+    $('msg').textContent = msg; $('msg').hidden = !msg;
+    $('form').hidden = $('save').hidden = !form;
+    $('clear').hidden = !getApp();
+    if (form) $('pkg').value = getApp();
+    $('box').hidden = false;
   }
 
-  $('a').addEventListener('click', async () => {
-    const say = v => { $('m').textContent = v; };
-    if (!navigator.share) return say('A：このブラウザでは共有の画面を呼べない');
-    try {
-      await navigator.share({ title: now.title, text: message(now), url: now.url || undefined });
-      say('A：共有の画面へ渡せた');
-    } catch (e) {
-      say(e.name === 'AbortError' ? 'A：共有の画面は出たが、選ばずに閉じた' : `A：失敗（${e.name}）${e.message}`);
+  $('send').addEventListener('click', async () => {
+    const d = read(), app = getApp();
+    $('box').hidden = true;
+    if (!d.url || !d.at) return show(`読めない物があったので、送らなかった（${[!d.url && 'URL', !d.at && '公開日時'].filter(Boolean).join('・')}）`);
+    if (app) {
+      const q = new URLSearchParams({ title: d.title, text: message(d), url: d.url });
+      const a = document.createElement('a');
+      a.href = `intent://${APP}?${q}#Intent;scheme=https;package=${app};end`;
+      root.append(a); a.click(); a.remove();
+      // 小型版が開けば、この画面は裏に回る
+      setTimeout(() => { if (document.visibilityState === 'visible') show('小型版が開かなかったら、アプリの名前が違うか、変わったのかもしれない。「共有に戻す」を押すと、共有の画面で送れる。'); }, 3000);
+      return;
     }
+    if (!navigator.share) return show('このブラウザでは、共有の画面を呼べない');
+    try { await navigator.share({ title: d.title, text: message(d), url: d.url }); }
+    catch (e) { if (e.name !== 'AbortError') show(`共有の画面を呼べなかった（${e.name}）`); }
   });
-  $('b').addEventListener('click', () => { $('m').textContent = 'B：Chromeを呼んだ。何も起きなければ失敗'; });
-  $('x').addEventListener('click', () => { shut = location.pathname; host.remove(); });
+  $('set').addEventListener('click', () => show('', true));
+  $('close').addEventListener('click', () => { $('box').hidden = true; });
+  $('clear').addEventListener('click', () => { setApp(''); show('共有の画面で送る形に戻した'); });
+  $('save').addEventListener('click', () => {
+    const v = $('pkg').value.trim(), app = v.match(/org\.chromium\.webapk\.\w+/)?.[0] || '';
+    if (v && !app) return show('org.chromium.webapk. で始まる文字を入れてほしい', true);
+    if (!setApp(app)) return show('このブラウザに保存できなかった', true);
+    show(app ? '保存した。次から小型版を直接開く' : '共有の画面で送る形にした');
+  });
 
-  // noteは読み直さずにページが移るので、ときどき見直す
-  update();
-  setInterval(update, 1500);
+  // noteは読み直さずにページが移り、画面も描き直すので、ときどき見直して置き直す
+  function place() {
+    const spot = findSpot();
+    if (!spot) { if (host.isConnected) { $('box').hidden = true; host.remove(); } return; }
+    if (host.previousElementSibling !== spot) spot.after(host);
+  }
+  place();
+  setInterval(place, 1500);
 })();

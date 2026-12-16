@@ -78,13 +78,52 @@ export function cleanUrl(v) {
   return u.search === before ? v : u.href;
 }
 
+// noteのボタン（note.user.js）が本文に入れてくる、予約の公開日時
+const PUB = /公開日時 (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/;
+
+/** 'YYYY-MM-DD' の翌日 */
+export function nextDay(day) {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** noteのユーザー名。プロフィールのURLや @ 付きで入れられても名前だけにする */
+export const noteUser = v => String(v ?? '').trim().replace(/^https?:\/\/note\.com\//, '').replace(/^@/, '').replace(/[/?#].*$/, '');
+/** 自分のnoteの記事か */
+export function isMyNote(url, user) {
+  try {
+    const u = new URL(url);
+    return !!user && u.hostname === 'note.com' && u.pathname.toLowerCase().startsWith(`/${user.toLowerCase()}/n/`);
+  } catch { return false; }
+}
+
 /**
- * 「共有」で届いた中身から、題名とURLを取り出す。何も無ければ null。
+ * 記事を受け取ったときの告知の日時を決める。変えないときは null。
+ *   公開日時が届いた … 公開日の翌日。前と同じ公開日時なら、手で直した日付を尊重して触らない
+ *   自分の記事だけ届いた … 日時が空のときだけ、今日の翌日
+ * 時刻は、もう入っていればそれを残し、無ければ time を使う。
+ */
+export function announceAt({ at = '', pub = '' }, got, { today, time, mine }) {
+  const keep = at.slice(11) || time;
+  if (got.pub) return got.pub === pub && at ? null : `${nextDay(got.pub.slice(0, 10))}T${keep}`;
+  return mine && !at ? `${nextDay(today)}T${keep}` : null;
+}
+
+/** 'HH:MM' の一覧を整える（重なりを除いて早い順）。空になったら 12:00 */
+export function cleanTimes(a) {
+  const t = [...new Set((Array.isArray(a) ? a : []).filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)))].sort();
+  return t.length ? t : ['12:00'];
+}
+
+/**
+ * 「共有」で届いた中身から、題名とURLを取り出す。noteのボタンからなら公開日時（pub）も。何も無ければ null。
  * Android では url が空で、URLは text（まれに title）に混ざって届く。
  */
 export function parseShare(params) {
   const get = k => (params.get(k) || '').trim();
-  const [title, text, url] = [get('title'), get('text'), get('url')];
+  const p = get('text').match(PUB);
+  const [title, text, url] = [get('title'), get('text').replace(PUB, '').trim(), get('url')];
   if (!title && !text && !url) return null;
   const re = /https?:\/\/[^\s<>"'「」『』（）、。　]+/;
   let found = '';
@@ -93,7 +132,7 @@ export function parseShare(params) {
     if (m) { try { found = cleanUrl(m[0]); break; } catch { /* URLとして読めない物は飛ばす */ } }
   }
   const rest = s => s.replace(new RegExp(re, 'g'), '').split('\n').map(x => x.trim()).find(Boolean) || '';
-  return { name: rest(title) || rest(text), url: found };
+  return { name: rest(title) || rest(text), url: found, pub: p && !Number.isNaN(Date.parse(`${p[1]}T${p[2]}Z`)) ? `${p[1]}T${p[2]}` : '' };
 }
 
 /**

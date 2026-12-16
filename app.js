@@ -1,18 +1,17 @@
-import { DEFAULT_SITES, migrate, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, fetchTitle, translate } from './lib.js';
+import { DEFAULT_SITES, migrate, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, fetchTitle, translate } from './lib.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const uid=()=>Math.random().toString(36).slice(2,9);
 const p2=n=>String(n).padStart(2,'0');
 const local=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
-const noon=add=>{const d=new Date();d.setDate(d.getDate()+add);d.setHours(12,0,0,0);return local(d)};
 const card=o=>({id:uid(),name:'',ja:'',en:'',url:'',at:'',mat:'',sites:[],...o});
 
 // 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定, sites:[投稿先のサイト] }
-const SET={mat:'',gk:''};
+const SET={mat:'',gk:'',note:'',times:['12:00'],time:'12:00'};   // times 時刻のボタン  time 自動で入る時刻
 function load(){
   let raw=null;
-  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards)){const m=migrate(v,newKey);return {...m,set:{...SET,...m.set}}}}
+  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards)){const m=migrate(v,newKey);const set={...SET,...m.set};set.times=cleanTimes(set.times);if(!set.times.includes(set.time))set.time=set.times[0];return {...m,set}}}
   catch{try{localStorage.setItem(KEY+'-broken',raw)}catch{}}   // 読めない控えは捨てずに脇へ退ける
   return {cards:[],cur:null,set:{...SET},sites:DEFAULT_SITES.map(s=>({...s}))};
 }
@@ -93,7 +92,9 @@ function notes(c){   // 入力のたびに変わる所だけを書き直す（�
   mg.hidden=!own&&!base;if(own||base)mg.href=own||base;
   mg.textContent=own?'素材を開く':'いつものフォルダを開く';
   $('#matw').textContent=own||base?'':'リンクを貼ると、開くボタンが出る。設定で「いつものフォルダ」も決められる。';
-  const cal=$('#cal');if(cal){cal.href=calUrl(c);cal.hidden=!c.at;$('#clr').hidden=!c.at}
+  $('#cal').href=calUrl(c);$('#cal').hidden=$('#clr').hidden=!c.at;
+  const moved=c.at&&c.cal&&c.cal!==c.at;   // カレンダーの予定は外から直せないので、ずれたら知らせる
+  $('#calw').hidden=!moved;if(moved)$('#calw').textContent=`カレンダーに入れた予定は ${when(c.cal)} のまま。その予定を消して、入れ直してほしい。`;
   $('#due').hidden=!state(c).due;$('.cols').classList.toggle('late',state(c).due);
 }
 function row(s,i,n){
@@ -116,8 +117,9 @@ function main(){
     ${ta('ja','日本語')}${ta('en','英語')}
     <div class="f"><label><span class="cap">共有するURL<em>文章の最後に付く</em></span><input data-f="url" id="t-url" inputmode="url" autocapitalize="off" placeholder="https://" value="${esc(c.url)}"></label></div>
     <div class="f"><label><span class="cap">素材のフォルダ<em>ドライブなどのリンク</em></span><input data-f="mat" id="t-mat" autocapitalize="off" placeholder="フォルダのリンクを貼る" value="${esc(c.mat)}"></label><div class="row"><a class="btn go" id="matgo" target="_blank" rel="noopener"></a></div><p class="w" id="matw"></p></div>
-    <div class="f"><label><span class="cap">知らせてほしい日時</span><input type="datetime-local" data-f="at" id="t-at" value="${esc(c.at)}"></label>
-      <div class="row"><button data-noon="0">今日12:00</button><button data-noon="1">明日12:00</button><button id="clr">日時を消す</button><a class="btn go" id="cal" target="_blank" rel="noopener">カレンダーに入れる</a></div></div>
+    <div class="f"><div class="two"><label><span class="cap">知らせてほしい日</span><input type="date" id="t-day" value="${c.at.slice(0,10)}"></label><label><span class="cap">時刻</span><input type="time" id="t-time" value="${c.at.slice(11)}"></label></div>
+      <div class="row" id="times">${S.set.times.map(t=>`<button data-time="${t}">${t}</button>`).join('')}<button class="back" id="tedit">時刻を編集</button></div>
+      <div class="row"><a class="btn go" id="cal" target="_blank" rel="noopener">カレンダーに入れる</a><button id="clr">日時を消す</button></div><p class="w bad" id="calw" hidden></p></div>
   </section><section aria-label="投稿先" id="main-sites"><h2>投稿先</h2><p class="hint">上から順に開いて投稿する。一度開いたボタンは黒くなる。</p>
     <ul id="sites"></ul><button id="add">＋ 投稿先を足す</button></section></div>`;
   sites();
@@ -134,12 +136,27 @@ M.addEventListener('input',e=>{
   if(f){c[f]=e.target.value;notes(c);list();save()}
   else if(e.target.dataset.a==='memo'){c.sites.find(s=>s.id===e.target.closest('li').dataset.s).memo=e.target.value;save()}
 });
+// 日と時刻は別の欄で、片方だけ入れたときはもう片方を補う
+function setAt(c,at){c.at=at;$('#t-day').value=at.slice(0,10);$('#t-time').value=at.slice(11);notes(c);list();save()}
+M.addEventListener('change',e=>{
+  const c=cur(),v=e.target.value;
+  if(e.target.id==='t-day')setAt(c,v&&`${v}T${c.at.slice(11)||S.set.time}`);
+  if(e.target.id==='t-time')v?pickTime(c,v):setAt(c,c.at);
+});
+function pickTime(c,time){   // 日が空なら今日。もう過ぎた時刻なら明日
+  if(c.at)return setAt(c,`${c.at.slice(0,10)}T${time}`);
+  const d=new Date(),at=`${local(d).slice(0,10)}T${time}`;
+  if(new Date(at)>d)return setAt(c,at);
+  d.setDate(d.getDate()+1);setAt(c,`${local(d).slice(0,10)}T${time}`);
+}
 M.addEventListener('click',e=>{
   const b=e.target.closest('button,a');if(!b)return;
   const c=cur(),d=b.dataset;
   if(d.copy){if(!c[d.copy].trim())return toast('まだ空なので、コピーする物がない');copy(c[d.copy]).then(ok=>toast(ok?'コピーした':'コピーできなかった。長押しで選んでほしい'));return}
-  if(d.noon){c.at=noon(+d.noon);$('#t-at').value=c.at;notes(c);list();save();return}
-  if(b.id==='clr'){c.at=$('#t-at').value='';notes(c);list();save();return}
+  if(d.time)return pickTime(c,d.time);
+  if(b.id==='tedit')return openTimes();
+  if(b.id==='clr')return setAt(c,'');
+  if(b.id==='cal'){c.cal=c.at;notes(c);save();return}
   if(b.id==='tr')return doTranslate(c,b);
   if(b.id==='add')return openAdd();
   if(b.id==='rm'){const i=S.cards.indexOf(c);S.cards.splice(i,1);S.cur=S.cards[0]?.id;main();toast('カードを削除した','元に戻す',()=>{S.cards.splice(i,0,c);S.cur=c.id;main()});return}
@@ -220,19 +237,30 @@ async function doTranslate(c,b){
   b.disabled=false;b.textContent='日本語から翻訳';
 }
 
-function openSet(){const s=S.set;$('#mf').value=s.mat;$('#gk').value=s.gk;$('#serr').hidden=true;$('#dset').showModal()}
+// 時刻のボタンの追加・削除
+function timeList(){
+  $('#tlist').innerHTML=S.set.times.map(t=>`<li><strong>${t}</strong><label><input type="radio" name="auto" value="${t}" ${t===S.set.time?'checked':''}>自動で入れる</label><button data-del="${t}" aria-label="${t}を消す" ${S.set.times.length>1?'':'disabled'}>消す</button></li>`).join('');
+}
+function setTimes(times,time=S.set.time){S.set.times=cleanTimes(times);S.set.time=S.set.times.includes(time)?time:S.set.times[0];save();timeList();main()}
+function openTimes(){timeList();$('#tnew').value='';$('#dtime').showModal()}
+$('#topen').onclick=openTimes;
+$('#tadd').onclick=()=>{const v=$('#tnew').value;if(!v)return toast('足す時刻を選んでほしい');setTimes([...S.set.times,v]);$('#tnew').value=''};
+$('#tlist').onclick=e=>{const t=e.target.dataset.del;if(t)setTimes(S.set.times.filter(x=>x!==t))};
+$('#tlist').onchange=e=>setTimes(S.set.times,e.target.value);
+
+function openSet(){const s=S.set;$('#nu').value=s.note;$('#mf').value=s.mat;$('#gk').value=s.gk;$('#serr').hidden=true;$('#dset').showModal()}
 $('#setb').onclick=openSet;
 $('#saveset').onclick=()=>{
   const mf=$('#mf').value.trim();
   $('#serr').hidden=!mf||!!webUrl(mf);if(!$('#serr').hidden)return;
-  S.set={...S.set,mat:webUrl(mf),gk:$('#gk').value.trim()};save();
+  S.set={...S.set,note:noteUser($('#nu').value),mat:webUrl(mf),gk:$('#gk').value.trim()};save();
   $('#dset').close();main();toast('設定を保存した');
 };
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 setInterval(()=>{list();const c=cur();if(c)notes(c)},30000);
 
 // 別の窓（Chromeのタブとホーム画面のアプリなど）で変えた中身に合わせる
-addEventListener('storage',e=>{if(e.key===KEY){S=load();main();if($('#dsites').open)siteList()}});
+addEventListener('storage',e=>{if(e.key===KEY){S=load();main();if($('#dsites').open)siteList();if($('#dtime').open)timeList()}});
 
 // カレンダーの予定から「#c=カードのid」で開かれたとき
 function fromHash(){
@@ -248,9 +276,15 @@ function fromShare(){
   if(location.search)history.replaceState(null,'',location.pathname);   // 読み直しで二重に作らないため
   if(!got)return;
   const same=got.url&&S.cards.find(c=>c.url.trim()===got.url);
-  if(same){S.cur=same.id;toast('同じURLのカードがあったので、それを開いた');fillName(same);return}
-  const c=card({name:got.name.slice(0,120),url:got.url,sites:ANN()});S.cards.push(c);S.cur=c.id;
-  toast(got.url?'共有されたURLでカードを作った':'共有された文章にURLが無かった。題名だけ入れた');
+  const c=same||card({url:got.url,sites:ANN()}),old=c.at;
+  if(!same)S.cards.push(c);
+  S.cur=c.id;if(!c.name.trim())c.name=got.name.slice(0,120);
+  const at=announceAt(c,got,{today:local(new Date()).slice(0,10),time:S.set.time,mine:isMyNote(got.url,S.set.note)});
+  if(at)c.at=at;if(got.pub)c.pub=got.pub;
+  const set=at&&at!==old;
+  toast(same?(set?`公開日に合わせて、告知の日時を ${when(at)} に直した`:'同じURLのカードがあったので、それを開いた')
+    :!got.url?'共有された文章にURLが無かった。題名だけ入れた'
+    :set?`カードを作り、告知の日時を ${when(at)} にした`:'共有されたURLでカードを作った');
   fillName(c);
 }
 async function fillName({id,name,url}){   // 題名が届かなかったカードだけ、後から補う

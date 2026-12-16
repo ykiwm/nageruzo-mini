@@ -62,7 +62,7 @@ h2{font-size:18px;margin:0 0 2px}
 .l1 .go{min-width:132px}
 li.ok .go{background:#000;border-color:light-dark(#000,#6d8378);color:#fff}
 .back{min-height:44px;border:0;background:none;padding:0 6px;font-size:14px;color:var(--sub);text-decoration:underline}
-li:not(.ok) .back{display:none}
+#sites li:not(.ok) .back{display:none}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#10211a;color:#fff;border:1px solid #5c9a80;border-radius:10px;padding:8px 16px;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 32px);z-index:9}
 #toast span{padding:6px 0}
 #toast button{background:var(--lime);border:0;color:#0b2a1c;font-weight:700}
@@ -75,6 +75,13 @@ button:disabled{opacity:.6}
 .sd span{display:block;font-size:13.5px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #eu{min-height:76px;overflow-wrap:anywhere}
+#times button:not(.back){min-width:72px;font-weight:700}
+#tnew{width:auto;flex:0 1 150px}
+#tlist{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--line)}
+#tlist li{display:flex;align-items:center;gap:14px;padding:8px 0;border-bottom:1px solid var(--line)}
+#tlist strong{flex:1;font-size:18px}
+#tlist label{display:inline-flex;align-items:center;gap:8px;min-height:44px}
+#tlist input{width:22px;height:22px;min-height:22px;margin:0;accent-color:#2e8b57}
 .cks{margin:0 0 14px;gap:20px}
 .cks label{display:inline-flex;align-items:center;gap:8px;min-height:44px}
 .cks input{width:24px;height:24px;min-height:24px;margin:0;accent-color:#2e8b57}

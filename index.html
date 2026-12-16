@@ -28,6 +28,9 @@
   <h2 id="hs">設定</h2>
   <p class="hint">この端末のブラウザの中だけに残る。</p>
   <div class="f"><span class="cap">投稿先のサイト</span><button id="sopen">サイトの一覧を編集</button></div>
+  <div class="f"><span class="cap">時刻のボタン</span><button id="topen">時刻のボタンを編集</button></div>
+  <label class="f"><span class="cap">noteのユーザー名</span><input id="nu" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="note.com/ の後ろの名前"></label>
+  <p class="hint">自分の記事を共有したとき、告知の日を翌日にする。空なら何もしない。</p>
   <label class="f"><span class="cap">いつもの素材フォルダのリンク</span><input id="mf" inputmode="url" autocapitalize="off" placeholder="https://drive.google.com/drive/folders/…"></label>
   <p class="hint">カードに素材のリンクがないとき、ここを開く。</p>
   <label class="f"><span class="cap">Geminiの鍵（翻訳に使う）</span><input id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -39,6 +42,13 @@
   <h2 id="ha">投稿先を足す</h2>
   <div class="pick" id="pick"></div>
   <div class="row"><button id="addnew">一覧にないサイトを足す</button><button data-close>閉じる</button></div>
+</dialog>
+
+<dialog id="dtime" aria-labelledby="ht">
+  <h2 id="ht">時刻のボタン</h2>
+  <p class="hint">「自動で入れる」を付けた時刻は、記事を受け取ったときや、日だけを選んだときに入る。</p>
+  <ul id="tlist"></ul>
+  <div class="row"><input type="time" id="tnew" aria-label="足す時刻"><button class="go" id="tadd">足す</button><button data-close>閉じる</button></div>
 </dialog>
 
 <dialog id="dsites" aria-labelledby="hl">
