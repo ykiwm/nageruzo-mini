@@ -1,47 +1,39 @@
-import { webUrl, parseShare, fetchTitle, translate } from './lib.js';
+import { DEFAULT_SITES, migrate, siteUrl, fills, limitOf, openUrl, webUrl, parseShare, fetchTitle, translate } from './lib.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const uid=()=>Math.random().toString(36).slice(2,9);
-const SITES={
-  misskey:{n:'Misskey',l:'ja',fill:1},
-  bluesky:{n:'Bluesky',l:'en',fill:1,max:300},
-  discord:{n:'Discord',l:'ja'},
-  youtube:{n:'YouTube',l:'ja',u:'https://studio.youtube.com/'},
-  xfolio:{n:'Xfolio',l:'ja',u:'https://xfolio.jp/'},
-  cara:{n:'Cara',l:'en',u:'https://cara.app/'},
-  note:{n:'note',l:'ja',u:'https://note.com/notes/new'}
-};
-const site=(k,memo='',done=false)=>({id:uid(),k,l:SITES[k].l,memo,done});
 const p2=n=>String(n).padStart(2,'0');
 const local=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
 const noon=add=>{const d=new Date();d.setDate(d.getDate()+add);d.setHours(12,0,0,0);return local(d)};
 const card=o=>({id:uid(),name:'',ja:'',en:'',url:'',at:'',mat:'',sites:[],...o});
-const ANN=()=>['misskey','bluesky','discord'].map(k=>site(k));
-const WORK=()=>['youtube','xfolio','cara','note','misskey','bluesky'].map(k=>site(k));
 
-// 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定 }
-const SET={sv:'misskey.io',dc:'',mat:'',gk:''};
+// 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定, sites:[投稿先のサイト] }
+const SET={mat:'',gk:''};
 function load(){
   let raw=null;
-  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards))return {...v,set:{...SET,...v.set}}}
+  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards)){const m=migrate(v,newKey);return {...m,set:{...SET,...m.set}}}}
   catch{try{localStorage.setItem(KEY+'-broken',raw)}catch{}}   // 読めない控えは捨てずに脇へ退ける
-  return {cards:[],cur:null,set:{...SET}};
+  return {cards:[],cur:null,set:{...SET},sites:DEFAULT_SITES.map(s=>({...s}))};
 }
+function newKey(){return 's'+uid()}
 let S=load();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{toast('端末に保存できなかった。空き容量を確かめてほしい')}};
+
+// カードの中の投稿先は印（k）だけを持ち、名前やURLは一覧から引く。一覧を直せば、どのカードにも効く
+const site=d=>({id:uid(),k:d.k,l:d.l,memo:'',done:false});
+const def=s=>S.sites.find(d=>d.k===s.k)||{k:s.k,n:'消えたサイト',u:'',l:'ja',b:''};
+const shown=()=>S.sites.filter(d=>!d.off);
+const ANN=()=>shown().filter(d=>d.a).map(site);
+const WORK=()=>shown().filter(d=>d.w).map(site);
 const cur=()=>S.cards.find(c=>c.id===S.cur)||S.cards[0];
 
-const nameOf=s=>s.k==='x'?s.n:SITES[s.k].n;
+const nameOf=s=>def(s).n;
 const count=t=>window.Intl&&Intl.Segmenter?[...new Intl.Segmenter('ja').segment(t)].length:[...t].length;
 const text=(c,s)=>[(s.l==='en'?c.en:c.ja).trim(),c.url.trim()].filter(Boolean).join('\n\n');
-const href=(c,s)=>{
-  const q=encodeURIComponent(text(c,s));
-  if(s.k==='misskey')return `https://${S.set.sv}/share?text=${q}`;
-  if(s.k==='bluesky')return `https://bsky.app/intent/compose?text=${q}`;
-  if(s.k==='discord')return S.set.dc||'https://discord.com/channels/@me';
-  return s.k==='x'?s.u:SITES[s.k].u;
-};
+const ANDROID=/Android/.test(navigator.userAgent);   // アプリの宛名が効くのは Android だけ
+const inFirefox=d=>d.b==='firefox'&&ANDROID;
+const href=(c,s)=>{const d=def(s);return d.u?openUrl(d.u,text(c,s),inFirefox(d)):'#'};
 const state=c=>{
   const d=c.sites.filter(s=>s.done).length,all=c.sites.length>0&&d===c.sites.length;
   return {d,all,due:!all&&!!c.at&&new Date(c.at)<=new Date()};
@@ -63,7 +55,8 @@ const calUrl=c=>{
 
 let timer;
 function toast(m,label,fn){
-  const t=$('#toast');t.innerHTML=`<span>${esc(m)}</span>`;
+  const t=$('#toast');([...document.querySelectorAll('dialog[open]')].pop()||document.body).append(t);   // 開いている窓の裏に隠れないように
+  t.innerHTML=`<span>${esc(m)}</span>`;
   if(label){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{t.hidden=true;fn()};t.append(b)}
   t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,label?8000:4500);
 }
@@ -86,13 +79,15 @@ function list(){
 function notes(c){   // 入力のたびに変わる所だけを書き直す（日本語入力を途切れさせないため）
   for(const s of c.sites){
     const li=$(`li[data-s="${s.id}"]`);if(!li)continue;
-    const go=li.querySelector('a');go.href=href(c,s);go.textContent=s.done?'開いた':SITES[s.k]?.fill?'開く':'コピーして開く';li.classList.toggle('ok',s.done);
-    const w=li.querySelector('.w'),n=count(text(c,s)),max=SITES[s.k]?.max;
+    const d=def(s),fill=fills(d.u),go=li.querySelector('a');go.href=href(c,s);go.textContent=s.done?'開いた':fill?'開く':'コピーして開く';
+    if(inFirefox(d))go.removeAttribute('target');else go.target='_blank';   // 宛名つきのリンクで空のタブを残さない
+    li.classList.toggle('ok',s.done);
+    const w=li.querySelector('.w'),n=count(text(c,s)),max=limitOf(d.u);
     let m='',bad=true;
     if(!(s.l==='en'?c.en:c.ja).trim())m=`${s.l==='en'?'英語':'日本語'}の文章がまだ空`;
     else if(max&&n>max)m=`${max}字を${n-max}字超えている`;
-    else{bad=false;m=SITES[s.k]?.fill?`文章が入った投稿画面を開く（${n}${max?'/'+max:''}字）`:'文章をコピーして開く。投稿画面で貼り付ける'}
-    w.textContent=m;w.classList.toggle('bad',bad);
+    else{bad=false;m=fill?`文章が入った投稿画面を開く（${n}${max?'/'+max:''}字）`:'文章をコピーして開く。投稿画面で貼り付ける'}
+    w.textContent=m+(d.b==='firefox'&&!bad?'・Firefox':'');w.classList.toggle('bad',bad);
   }
   const own=webUrl(c.mat),base=webUrl(S.set.mat),mg=$('#matgo');
   mg.hidden=!own&&!base;if(own||base)mg.href=own||base;
@@ -113,7 +108,7 @@ function row(s,i,n){
 function sites(){const c=cur();$('#sites').innerHTML=c.sites.map((s,i)=>row(s,i,c.sites.length)).join('');notes(c);list();save()}
 function main(){
   const c=cur();
-  if(!c){$('#main').innerHTML='<h2>まだカードがない</h2><p class="hint">「＋ 告知」か「＋ 作品」を押すと、新しいカードができる。<br>初めて使うときは、先に「設定」でMisskeyのサーバーとGeminiの鍵を入れておく。</p>';list();save();return}
+  if(!c){$('#main').innerHTML='<h2>まだカードがない</h2><p class="hint">「＋ 告知」か「＋ 作品」を押すと、新しいカードができる。<br>初めて使うときは、先に「設定」で投稿先のサイトとGeminiの鍵を確かめておく。</p>';list();save();return}
   const ta=(k,t)=>`<div class="f"><div class="hd"><label for="t-${k}">${t}</label>${k==='en'?'<button id="tr">日本語から翻訳</button>':''}<button data-copy="${k}">コピー</button></div><textarea data-f="${k}" id="t-${k}">${esc(c[k])}</textarea></div>`;
   $('#main').innerHTML=`<p class="alert" id="due" hidden>告知の時刻になった。投稿先を上から順に開いて投稿する。</p>
   <div class="top"><label><span class="cap">カードの名前<em>作品名や記事名</em></span><input data-f="name" id="t-name" value="${esc(c.name)}"></label><button data-copy="name">コピー</button><button id="rm">削除</button></div>
@@ -150,7 +145,7 @@ M.addEventListener('click',e=>{
   if(b.id==='rm'){const i=S.cards.indexOf(c);S.cards.splice(i,1);S.cur=S.cards[0]?.id;main();toast('カードを削除した','元に戻す',()=>{S.cards.splice(i,0,c);S.cur=c.id;main()});return}
   const li=b.closest('li');if(!li)return;
   const i=c.sites.findIndex(s=>s.id===li.dataset.s),s=c.sites[i];
-  if(d.a==='open'){const fill=SITES[s.k]?.fill;s.done=true;notes(c);list();save();copy(text(c,s)).then(ok=>toast(fill?`${nameOf(s)}の投稿画面を開く`:ok?`文章をコピーした。${nameOf(s)}で貼り付ける`:'コピーできなかった。文章の上の「コピー」を使ってほしい'))}
+  if(d.a==='open'){const fill=fills(def(s).u);s.done=true;notes(c);list();save();copy(text(c,s)).then(ok=>toast(fill?`${nameOf(s)}の投稿画面を開く`:ok?`文章をコピーした。${nameOf(s)}で貼り付ける`:'コピーできなかった。文章の上の「コピー」を使ってほしい'))}
   if(d.a==='undo'){s.done=false;notes(c);list();save();li.querySelector('a').focus()}
   if(d.a==='up'||d.a==='down'){const j=i+(d.a==='up'?-1:1);[c.sites[i],c.sites[j]]=[c.sites[j],c.sites[i]];sites();
     const q=$(`li[data-s="${s.id}"]`),k=q.querySelector(`[data-a=${d.a}]`);(k.disabled?q.querySelector('.mv button:not(:disabled)'):k)?.focus()}
@@ -159,15 +154,55 @@ M.addEventListener('click',e=>{
 });
 
 function openAdd(){
-  const c=cur(),left=Object.keys(SITES).filter(k=>!c.sites.some(s=>s.k===k));
-  $('#pick').innerHTML=left.map(k=>`<button data-k="${k}">${SITES[k].n}</button>`).join('')||'<span class="hint">いつものサイトはすべて入っている。</span>';
-  $('#cn').value=$('#cu').value='';$('#cerr').hidden=true;$('#dadd').showModal();
+  const c=cur(),left=shown().filter(d=>!c.sites.some(s=>s.k===d.k));
+  $('#pick').innerHTML=left.map(d=>`<button data-k="${esc(d.k)}">${esc(d.n)}</button>`).join('')||'<span class="hint">一覧のサイトはすべて入っている。</span>';
+  $('#dadd').showModal();
 }
-$('#pick').onclick=e=>{const k=e.target.dataset.k;if(k){cur().sites.push(site(k));$('#dadd').close();sites()}};
-$('#addc').onclick=()=>{
-  const n=$('#cn').value.trim();let u;try{u=new URL($('#cu').value.trim())}catch{}
-  if(!n||u?.protocol!=='https:'){$('#cerr').hidden=false;return}
-  cur().sites.push({id:uid(),k:'x',n,u:u.href,l:'ja',memo:'',done:false});$('#dadd').close();sites();
+$('#pick').onclick=e=>{const k=e.target.dataset.k;if(k){cur().sites.push(site(def({k})));$('#dadd').close();sites()}};
+$('#addnew').onclick=()=>{$('#dadd').close();editSite(null,cur())};
+
+// 投稿先のサイトの一覧と、その編集
+function siteList(){
+  const a=shown();
+  $('#slist').innerHTML=a.map((d,i)=>`<li><div class="mv"><button data-a="up" data-k="${esc(d.k)}" aria-label="${esc(d.n)}を上へ" ${i?'':'disabled'}>▲</button><button data-a="down" data-k="${esc(d.k)}" aria-label="${esc(d.n)}を下へ" ${i<a.length-1?'':'disabled'}>▼</button></div>
+  <div class="sd"><strong>${esc(d.n)}</strong><span>${esc(d.u.replace(/^https:\/\//,''))}</span><span>${[d.a&&'告知',d.w&&'作品'].filter(Boolean).join('・')||'自動では並べない'}／${d.l==='en'?'英語':'日本語'}／${d.b==='firefox'?'Firefox':'おまかせ'}</span></div>
+  <button data-a="edit" data-k="${esc(d.k)}" aria-label="${esc(d.n)}を編集">編集</button></li>`).join('');
+  $('#sback').hidden=!S.sites.some(d=>d.off);
+}
+const sitesChanged=()=>{save();siteList();main()};
+$('#sopen').onclick=()=>{siteList();$('#dsites').showModal()};
+$('#slist').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const d=def(b.dataset),a=shown(),i=a.indexOf(d);
+  if(b.dataset.a==='edit')return editSite(d);
+  const o=a[i+(b.dataset.a==='up'?-1:1)],x=S.sites.indexOf(d),y=S.sites.indexOf(o);
+  [S.sites[x],S.sites[y]]=[S.sites[y],S.sites[x]];sitesChanged();
+  const q=s=>$(`#slist button[data-k="${d.k}"]${s}`);(q(`[data-a=${b.dataset.a}]:not(:disabled)`)||q(':not(:disabled)')).focus();
+};
+$('#sadd').onclick=()=>editSite(null);
+$('#sback').onclick=()=>{S.sites.forEach(d=>delete d.off);sitesChanged()};
+
+let editing=null,into=null;   // 編集中のサイト（新しく足すときは null）と、足した後に入れるカード
+function editSite(d,c=null){
+  editing=d;into=c;
+  const v=d||{n:'',u:'',l:'ja',b:'',a:false,w:false};
+  $('#he').textContent=d?`${d.n}の編集`:'サイトを足す';
+  $('#en').value=v.n;$('#eu').value=v.u;$('#el').value=v.l;$('#eb').value=v.b;$('#ea').checked=v.a;$('#ew').checked=v.w;
+  $('#edel').hidden=!d;$('#edef').hidden=!DEFAULT_SITES.some(x=>x.k===d?.k);$('#eerr').hidden=true;
+  $('#dsite').showModal();
+}
+$('#edef').onclick=()=>{$('#eu').value=DEFAULT_SITES.find(x=>x.k===editing.k).u;$('#eerr').hidden=true};
+$('#esave').onclick=()=>{
+  const n=$('#en').value.trim(),u=siteUrl($('#eu').value);
+  if(!n||!u){$('#eerr').hidden=false;return}
+  const v={n,u,l:$('#el').value,b:$('#eb').value,a:$('#ea').checked,w:$('#ew').checked};
+  if(editing)Object.assign(editing,v);
+  else{const d={k:newKey(),...v};S.sites.push(d);into?.sites.push(site(d))}
+  $('#dsite').close();sitesChanged();toast(`${n}を保存した`);
+};
+$('#edel').onclick=()=>{
+  const d=editing;d.off=true;$('#dsite').close();sitesChanged();
+  toast(`${d.n}を一覧から消した`,'元に戻す',()=>{delete d.off;sitesChanged()});
 };
 async function doTranslate(c,b){
   if(!c.ja.trim())return toast('日本語の文章がまだ空');
@@ -185,23 +220,19 @@ async function doTranslate(c,b){
   b.disabled=false;b.textContent='日本語から翻訳';
 }
 
-function openSet(){const s=S.set;$('#sv').value=s.sv;$('#dc').value=s.dc;$('#mf').value=s.mat;$('#gk').value=s.gk;$('#serr').hidden=true;$('#dset').showModal()}
+function openSet(){const s=S.set;$('#mf').value=s.mat;$('#gk').value=s.gk;$('#serr').hidden=true;$('#dset').showModal()}
 $('#setb').onclick=openSet;
 $('#saveset').onclick=()=>{
-  const v=id=>$(id).value.trim();
-  const sv=v('#sv').replace(/^https?:\/\//,'').replace(/\/.*$/,'')||SET.sv,dc=v('#dc'),mf=v('#mf');
-  const bad=!/^[\w.-]+\.[a-z]{2,}$/i.test(sv)?'Misskeyのサーバーは misskey.io のような形で入れてほしい'
-    :dc&&!/^https:\/\/(\w+\.)?discord\.com\//.test(dc)?'DiscordのURLは https://discord.com/ で始まる物を入れてほしい'
-    :mf&&!webUrl(mf)?'素材フォルダは https:// で始まるリンクを入れてほしい':'';
-  $('#serr').textContent=bad;$('#serr').hidden=!bad;if(bad)return;
-  S.set={sv,dc,mat:webUrl(mf),gk:v('#gk')};save();
+  const mf=$('#mf').value.trim();
+  $('#serr').hidden=!mf||!!webUrl(mf);if(!$('#serr').hidden)return;
+  S.set={...S.set,mat:webUrl(mf),gk:$('#gk').value.trim()};save();
   $('#dset').close();main();toast('設定を保存した');
 };
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 setInterval(()=>{list();const c=cur();if(c)notes(c)},30000);
 
 // 別の窓（Chromeのタブとホーム画面のアプリなど）で変えた中身に合わせる
-addEventListener('storage',e=>{if(e.key===KEY){S=load();main()}});
+addEventListener('storage',e=>{if(e.key===KEY){S=load();main();if($('#dsites').open)siteList()}});
 
 // カレンダーの予定から「#c=カードのid」で開かれたとき
 function fromHash(){

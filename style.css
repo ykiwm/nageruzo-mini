@@ -69,6 +69,15 @@ li:not(.ok) .back{display:none}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);width:min(520px,calc(100vw - 32px));padding:20px}
 dialog::backdrop{background:#000a}
 button:disabled{opacity:.6}
+#slist{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--line)}
+#slist li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+#slist .mv{flex-direction:row}
+.sd span{display:block;font-size:13.5px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#eu{min-height:76px;overflow-wrap:anywhere}
+.cks{margin:0 0 14px;gap:20px}
+.cks label{display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.cks input{width:24px;height:24px;min-height:24px;margin:0;accent-color:#2e8b57}
 .pick{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 18px}
 @media(max-width:1060px){.late #main-sites{order:-1}.cols{grid-template-columns:minmax(0,1fr);gap:12px}}
 @media(max-width:860px){

@@ -8,6 +8,59 @@ export function webUrl(v) {
   } catch { return ''; }
 }
 
+/**
+ * 投稿先のサイトの初めの値。並び順は、新しいカードに並ぶ順でもある。
+ *   k 変わらない印（カードはこれで指す）  n 名前  u 投稿画面のURL（{text} に文章が入る）
+ *   l 初めに選ぶ言語  b 開くブラウザ（''＝おまかせ、'firefox'）
+ *   a 「＋ 告知」に並べる  w 「＋ 作品」に並べる  off 一覧から消した（使っているカードのために残す）
+ */
+export const DEFAULT_SITES = [
+  { k: 'youtube', n: 'YouTube', u: 'https://studio.youtube.com/', l: 'ja', b: '', a: false, w: true },
+  { k: 'xfolio', n: 'Xfolio', u: 'https://xfolio.jp/', l: 'ja', b: '', a: false, w: true },
+  { k: 'cara', n: 'Cara', u: 'https://cara.app/', l: 'en', b: '', a: false, w: true },
+  { k: 'note', n: 'note', u: 'https://note.com/notes/new', l: 'ja', b: '', a: false, w: true },
+  { k: 'misskey', n: 'Misskey', u: 'https://misskey.io/share?text={text}', l: 'ja', b: '', a: true, w: true },
+  { k: 'bluesky', n: 'Bluesky', u: 'https://bsky.app/intent/compose?text={text}', l: 'en', b: '', a: true, w: true },
+  { k: 'discord', n: 'Discord', u: 'https://discord.com/channels/@me', l: 'ja', b: '', a: true, w: false }
+];
+
+/** 前の版で保存した中身を、サイトの一覧を持つ形へ移す。済んでいれば何も変えない */
+export function migrate(v, newKey) {
+  if (Array.isArray(v.sites)) return v;
+  const { sv, dc, ...set } = v.set || {};
+  const sites = DEFAULT_SITES.map(s => ({ ...s }));
+  if (sv) sites.find(s => s.k === 'misskey').u = `https://${sv}/share?text={text}`;
+  if (dc) sites.find(s => s.k === 'discord').u = dc;
+  // カードごとに足していたサイト（k が 'x'）も一覧へ入れる
+  const cards = v.cards.map(c => ({ ...c, sites: c.sites.map(s => {
+    if (s.k !== 'x') return s;
+    const { n, u, ...rest } = s;
+    let d = sites.find(x => x.n === n && x.u === u);
+    if (!d) sites.push(d = { k: newKey(), n, u, l: s.l, b: '', a: false, w: false });
+    return { ...rest, k: d.k };
+  }) }));
+  return { ...v, cards, set, sites };
+}
+
+/** 入力されたURLを整える。使えない物は空 */
+export function siteUrl(v) {
+  const u = String(v ?? '').trim().replace(/%7Btext%7D/gi, '{text}');
+  return webUrl(u.replaceAll('{text}', 'x')) ? u : '';
+}
+export const fills = u => u.includes('{text}');
+export const limitOf = u => (/^https:\/\/bsky\.app\//.test(u) ? 300 : 0);
+
+/**
+ * 実際に開くリンクを作る。firefox のときは「このアプリで開け」と宛名を書いた形にする。
+ * Firefox が入っていなければ、Chrome が S.browser_fallback_url の方を開く。
+ */
+export function openUrl(u, text, firefox) {
+  const url = u.replaceAll('{text}', () => encodeURIComponent(text));
+  if (!firefox) return url;
+  return `intent://${url.replace(/^https:\/\//i, '')}#Intent;scheme=https;package=org.mozilla.firefox;` +
+    `S.browser_fallback_url=${encodeURIComponent(url)};end`;
+}
+
 /** 共有の途中で付く、計測用の印だけを外す */
 export function cleanUrl(v) {
   const u = new URL(v);

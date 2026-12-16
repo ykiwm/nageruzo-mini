@@ -27,23 +27,38 @@
 <dialog id="dset" aria-labelledby="hs">
   <h2 id="hs">設定</h2>
   <p class="hint">この端末のブラウザの中だけに残る。</p>
-  <label class="f"><span class="cap">Misskeyのサーバー</span><input id="sv" inputmode="url" autocapitalize="off" placeholder="misskey.io"></label>
-  <label class="f"><span class="cap">DiscordのチャンネルのURL</span><input id="dc" inputmode="url" autocapitalize="off" placeholder="https://discord.com/channels/…"></label>
+  <div class="f"><span class="cap">投稿先のサイト</span><button id="sopen">サイトの一覧を編集</button></div>
   <label class="f"><span class="cap">いつもの素材フォルダのリンク</span><input id="mf" inputmode="url" autocapitalize="off" placeholder="https://drive.google.com/drive/folders/…"></label>
   <p class="hint">カードに素材のリンクがないとき、ここを開く。</p>
   <label class="f"><span class="cap">Geminiの鍵（翻訳に使う）</span><input id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-  <p class="w bad" id="serr" hidden></p>
+  <p class="w bad" id="serr" hidden>素材フォルダは https:// で始まるリンクを入れてほしい。</p>
   <div class="row"><button class="go" id="saveset">保存</button><button data-close>閉じる</button></div>
 </dialog>
 
 <dialog id="dadd" aria-labelledby="ha">
   <h2 id="ha">投稿先を足す</h2>
   <div class="pick" id="pick"></div>
-  <p class="hint">一覧にないサイトは、名前と投稿画面のURLを入れる。</p>
-  <label class="f"><span class="cap">サイトの名前</span><input id="cn"></label>
-  <label class="f"><span class="cap">投稿画面のURL</span><input id="cu" inputmode="url" autocapitalize="off" placeholder="https://"></label>
-  <p class="w bad" id="cerr" hidden>名前と、https:// で始まるURLを入れてほしい。</p>
-  <div class="row"><button class="go" id="addc">足す</button><button data-close>閉じる</button></div>
+  <div class="row"><button id="addnew">一覧にないサイトを足す</button><button data-close>閉じる</button></div>
+</dialog>
+
+<dialog id="dsites" aria-labelledby="hl">
+  <h2 id="hl">投稿先のサイト</h2>
+  <p class="hint">URLを直すと、作ってあるカードにも効く。並び順は、新しいカードに並ぶ順になる。</p>
+  <ul id="slist"></ul>
+  <div class="row"><button id="sadd">＋ サイトを足す</button><button id="sback">消したサイトを戻す</button><button data-close>閉じる</button></div>
+</dialog>
+
+<dialog id="dsite" aria-labelledby="he">
+  <h2 id="he"></h2>
+  <label class="f"><span class="cap">名前</span><input id="en"></label>
+  <label class="f"><span class="cap">投稿画面のURL</span><textarea id="eu" rows="3" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://"></textarea></label>
+  <p class="hint">{text} と書いた所に文章が入る。{text} が無ければ、文章をコピーして開く。</p>
+  <div class="two"><label class="f"><span class="cap">初めに選ぶ言語</span><select id="el"><option value="ja">日本語</option><option value="en">英語</option></select></label>
+  <label class="f"><span class="cap">開くブラウザ</span><select id="eb"><option value="">おまかせ</option><option value="firefox">Firefox</option></select></label></div>
+  <div class="cap">新しいカードに並べる</div>
+  <div class="row cks"><label><input type="checkbox" id="ea">告知</label><label><input type="checkbox" id="ew">作品</label></div>
+  <p class="w bad" id="eerr" hidden>名前と、https:// で始まるURLを入れてほしい。</p>
+  <div class="row"><button class="go" id="esave">保存</button><button data-close>閉じる</button><button id="edef">URLを最初に戻す</button><button id="edel">一覧から消す</button></div>
 </dialog>
 
 <script type="module" src="app.js"></script>
