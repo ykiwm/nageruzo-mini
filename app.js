@@ -1,4 +1,4 @@
-import { DEFAULT_SITES, migrate, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, fetchTitle, translate } from './lib.js';
+import { DEFAULT_SITES, migrate, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate } from './lib.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -8,10 +8,10 @@ const local=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2
 const card=o=>({id:uid(),name:'',ja:'',en:'',url:'',at:'',mat:'',sites:[],...o});
 
 // 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定, sites:[投稿先のサイト] }
-const SET={mat:'',gk:'',note:'',times:['12:00'],time:'12:00'};   // times 時刻のボタン  time 自動で入る時刻
+const SET={mat:'',gk:'',note:'',times:['12:00'],time:'12:00',tags:[]};   // times 時刻のボタン  time 自動で入る時刻  tags タグのボタン
 function load(){
   let raw=null;
-  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards)){const m=migrate(v,newKey);const set={...SET,...m.set};set.times=cleanTimes(set.times);if(!set.times.includes(set.time))set.time=set.times[0];return {...m,set}}}
+  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards)){const m=migrate(v,newKey);const set={...SET,...m.set};set.times=cleanTimes(set.times);set.tags=cleanTags(set.tags);if(!set.times.includes(set.time))set.time=set.times[0];return {...m,set}}}
   catch{try{localStorage.setItem(KEY+'-broken',raw)}catch{}}   // 読めない控えは捨てずに脇へ退ける
   return {cards:[],cur:null,set:{...SET},sites:DEFAULT_SITES.map(s=>({...s}))};
 }
@@ -75,7 +75,17 @@ function list(){
   $('#list').innerHTML=a.map(c=>{const s=state(c);
     return `<button data-c="${c.id}" class="${s.due?'due':''}" aria-current="${c===cur()}"><b>${esc(c.name)||'名前なし'}</b><span><span>${s.due?'告知の時刻':when(c.at)}</span><span>${s.all?'すべて開いた':`開いた ${s.d}/${c.sites.length}`}</span></span></button>`}).join('');
 }
+function tags(c){
+  $('#tags').innerHTML=cleanTags(S.set.tags).map(x=>`<button data-tag="${esc(x.t)}">${esc(x.n||x.t)}</button>`).join('')+'<button class="back" id="gedit">タグを編集</button>';
+  markTags(c);
+}
+// 日本語の文章にまだ入っていないタグを赤くする
+const markTags=c=>$('#tags').querySelectorAll('[data-tag]').forEach(b=>{
+  const on=hasTag(c.ja,b.dataset.tag);
+  b.classList.toggle('yet',!on);b.setAttribute('aria-label',`${b.textContent}（${on?'入っている':'まだ入っていない'}）`);
+});
 function notes(c){   // 入力のたびに変わる所だけを書き直す（日本語入力を途切れさせないため）
+  markTags(c);
   for(const s of c.sites){
     const li=$(`li[data-s="${s.id}"]`);if(!li)continue;
     const d=def(s),fill=fills(d.u),go=li.querySelector('a');go.href=href(c,s);go.textContent=s.done?'開いた':fill?'開く':'コピーして開く';
@@ -110,7 +120,7 @@ function sites(){const c=cur();$('#sites').innerHTML=c.sites.map((s,i)=>row(s,i,
 function main(){
   const c=cur();
   if(!c){$('#main').innerHTML='<h2>まだカードがない</h2><p class="hint">「＋ 告知」か「＋ 作品」を押すと、新しいカードができる。<br>初めて使うときは、先に「設定」で投稿先のサイトとGeminiの鍵を確かめておく。</p>';list();save();return}
-  const ta=(k,t)=>`<div class="f"><div class="hd"><label for="t-${k}">${t}</label>${k==='en'?'<button id="tr">日本語から翻訳</button>':''}<button data-copy="${k}">コピー</button></div><textarea data-f="${k}" id="t-${k}">${esc(c[k])}</textarea></div>`;
+  const ta=(k,t)=>`<div class="f"><div class="hd"><label for="t-${k}">${t}</label>${k==='en'?'<button id="tr">日本語から翻訳</button>':''}<button data-copy="${k}">コピー</button></div><textarea data-f="${k}" id="t-${k}">${esc(c[k])}</textarea>${k==='ja'?'<div class="row" id="tags"></div>':''}</div>`;
   $('#main').innerHTML=`<p class="alert" id="due" hidden>告知の時刻になった。投稿先を上から順に開いて投稿する。</p>
   <div class="top"><label><span class="cap">カードの名前<em>作品名や記事名</em></span><input data-f="name" id="t-name" value="${esc(c.name)}"></label><button data-copy="name">コピー</button><button id="rm">削除</button></div>
   <div class="cols"><section aria-label="投稿の中身">
@@ -122,7 +132,7 @@ function main(){
       <div class="row"><a class="btn go" id="cal" target="_blank" rel="noopener">カレンダーに入れる</a><button id="clr">日時を消す</button></div><p class="w bad" id="calw" hidden></p></div>
   </section><section aria-label="投稿先" id="main-sites"><h2>投稿先</h2><p class="hint">上から順に開いて投稿する。一度開いたボタンは黒くなる。</p>
     <ul id="sites"></ul><button id="add">＋ 投稿先を足す</button></section></div>`;
-  sites();
+  placed=false;tags(c);sites();
 }
 const addCard=c=>{S.cards.push(c);S.cur=c.id;main();scrollTo(0,0)};
 
@@ -136,6 +146,14 @@ M.addEventListener('input',e=>{
   if(f){c[f]=e.target.value;notes(c);list();save()}
   else if(e.target.dataset.a==='memo'){c.sites.find(s=>s.id===e.target.closest('li').dataset.s).memo=e.target.value;save()}
 });
+// タグは、日本語の欄に置いたカーソルの所へ入れる。まだ触っていなければ文章の最後
+let placed=false;
+M.addEventListener('focusin',e=>{if(e.target.id==='t-ja')placed=true});
+function addTag(c,tag){
+  if(hasTag(c.ja,tag))return toast('そのタグはもう入っている');
+  const t=$('#t-ja'),r=placed?putTag(c.ja,tag,t.selectionStart,t.selectionEnd):putTag(c.ja,tag);
+  c.ja=t.value=r.text;t.setSelectionRange(r.caret,r.caret);notes(c);list();save();
+}
 // 日と時刻は別の欄で、片方だけ入れたときはもう片方を補う
 function setAt(c,at){c.at=at;$('#t-day').value=at.slice(0,10);$('#t-time').value=at.slice(11);notes(c);list();save()}
 M.addEventListener('change',e=>{
@@ -154,6 +172,8 @@ M.addEventListener('click',e=>{
   const c=cur(),d=b.dataset;
   if(d.copy){if(!c[d.copy].trim())return toast('まだ空なので、コピーする物がない');copy(c[d.copy]).then(ok=>toast(ok?'コピーした':'コピーできなかった。長押しで選んでほしい'));return}
   if(d.time)return pickTime(c,d.time);
+  if(d.tag)return addTag(c,d.tag);
+  if(b.id==='gedit')return openTags();
   if(b.id==='tedit')return openTimes();
   if(b.id==='clr')return setAt(c,'');
   if(b.id==='cal'){c.cal=c.at;notes(c);save();return}
@@ -248,6 +268,26 @@ $('#tadd').onclick=()=>{const v=$('#tnew').value;if(!v)return toast('足す時�
 $('#tlist').onclick=e=>{const t=e.target.dataset.del;if(t)setTimes(S.set.times.filter(x=>x!==t))};
 $('#tlist').onchange=e=>setTimes(S.set.times,e.target.value);
 
+// タグのボタンの追加・並べ替え・削除。打つそばから保存する
+function tagList(){
+  const a=S.set.tags;
+  $('#glist').innerHTML=a.map((x,i)=>`<li data-i="${i}"><div class="mv"><button data-a="up" aria-label="${i+1}番目を上へ" ${i?'':'disabled'}>▲</button><button data-a="down" aria-label="${i+1}番目を下へ" ${i<a.length-1?'':'disabled'}>▼</button></div>
+  <div class="gf"><input data-g="n" aria-label="${i+1}番目のボタンの名前" placeholder="ボタンの名前（空でもよい）" value="${esc(x.n)}"><textarea data-g="t" rows="1" autocapitalize="off" aria-label="${i+1}番目の入れる文章" placeholder="#タグ #タグ">${esc(x.t)}</textarea></div>
+  <button data-a="del" aria-label="${i+1}番目を消す">消す</button></li>`).join('');
+}
+function setTags(a){S.set.tags=a;save();tagList();if(cur())tags(cur())}
+function openTags(){S.set.tags=cleanTags(S.set.tags);if(!S.set.tags.length)S.set.tags=[{n:'',t:''}];tagList();$('#dtag').showModal()}
+$('#gopen').onclick=openTags;
+$('#gadd').onclick=()=>{setTags([...S.set.tags,{n:'',t:''}]);$('#glist li:last-child textarea').focus()};
+$('#glist').oninput=e=>{S.set.tags[e.target.closest('li').dataset.i][e.target.dataset.g]=e.target.value;save();if(cur())tags(cur())};
+$('#glist').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const i=+b.closest('li').dataset.i,a=[...S.set.tags];
+  if(b.dataset.a==='del'){const [x]=a.splice(i,1);setTags(a);if(x.t.trim())toast('タグを消した','元に戻す',()=>{const z=[...S.set.tags];z.splice(i,0,x);setTags(z)});return}
+  const j=i+(b.dataset.a==='up'?-1:1);[a[i],a[j]]=[a[j],a[i]];setTags(a);
+  const li=$(`#glist li[data-i="${j}"]`);(li.querySelector(`[data-a=${b.dataset.a}]:not(:disabled)`)||li.querySelector('.mv button:not(:disabled)'))?.focus();
+};
+
 function openSet(){const s=S.set;$('#nu').value=s.note;$('#mf').value=s.mat;$('#gk').value=s.gk;$('#serr').hidden=true;$('#dset').showModal()}
 $('#setb').onclick=openSet;
 $('#saveset').onclick=()=>{
@@ -260,7 +300,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
 setInterval(()=>{list();const c=cur();if(c)notes(c)},30000);
 
 // 別の窓（Chromeのタブとホーム画面のアプリなど）で変えた中身に合わせる
-addEventListener('storage',e=>{if(e.key===KEY){S=load();main();if($('#dsites').open)siteList();if($('#dtime').open)timeList()}});
+addEventListener('storage',e=>{if(e.key===KEY){S=load();main();if($('#dsites').open)siteList();if($('#dtime').open)timeList();if($('#dtag').open)tagList()}});
 
 // カレンダーの予定から「#c=カードのid」で開かれたとき
 function fromHash(){

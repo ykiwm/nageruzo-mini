@@ -29,6 +29,7 @@
   <p class="hint">この端末のブラウザの中だけに残る。</p>
   <div class="f"><span class="cap">投稿先のサイト</span><button id="sopen">サイトの一覧を編集</button></div>
   <div class="f"><span class="cap">時刻のボタン</span><button id="topen">時刻のボタンを編集</button></div>
+  <div class="f"><span class="cap">タグのボタン</span><button id="gopen">タグのボタンを編集</button></div>
   <label class="f"><span class="cap">noteのユーザー名</span><input id="nu" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="note.com/ の後ろの名前"></label>
   <p class="hint">自分の記事を共有したとき、告知の日を翌日にする。空なら何もしない。</p>
   <label class="f"><span class="cap">いつもの素材フォルダのリンク</span><input id="mf" inputmode="url" autocapitalize="off" placeholder="https://drive.google.com/drive/folders/…"></label>
@@ -49,6 +50,13 @@
   <p class="hint">「自動で入れる」を付けた時刻は、記事を受け取ったときや、日だけを選んだときに入る。</p>
   <ul id="tlist"></ul>
   <div class="row"><input type="time" id="tnew" aria-label="足す時刻"><button class="go" id="tadd">足す</button><button data-close>閉じる</button></div>
+</dialog>
+
+<dialog id="dtag" aria-labelledby="hg">
+  <h2 id="hg">タグのボタン</h2>
+  <p class="hint">押すと、日本語の欄に文章が入る。まだ入っていないタグは、ボタンが赤くなる。名前が空なら、文章がそのままボタンの名前になる。</p>
+  <ul id="glist"></ul>
+  <div class="row"><button class="go" id="gadd">＋ 足す</button><button data-close>閉じる</button></div>
 </dialog>
 
 <dialog id="dsites" aria-labelledby="hl">

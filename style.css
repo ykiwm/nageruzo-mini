@@ -76,6 +76,11 @@ button:disabled{opacity:.6}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #eu{min-height:76px;overflow-wrap:anywhere}
 #times button:not(.back){min-width:72px;font-weight:700}
+#tags button:not(.back){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#tags .yet{background:light-dark(#fdecec,#4a2326);border-color:light-dark(#e6a9a9,#8f4a4e)}
+#glist{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--line)}
+#glist li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.gf{display:grid;gap:6px}.gf textarea{min-height:44px;field-sizing:content}
 #tnew{width:auto;flex:0 1 150px}
 #tlist{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--line)}
 #tlist li{display:flex;align-items:center;gap:14px;padding:8px 0;border-bottom:1px solid var(--line)}

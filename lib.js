@@ -98,15 +98,26 @@ export function isMyNote(url, user) {
   } catch { return false; }
 }
 
+// 公開の10分後。'YYYY-MM-DDTHH:MM' で受けて返す
+const soonAfter = pub => new Date(Date.parse(`${pub}Z`) + 6e5).toISOString().slice(0, 16);
+
 /**
  * 記事を受け取ったときの告知の日時を決める。変えないときは null。
- *   公開日時が届いた … 公開日の翌日。前と同じ公開日時なら、手で直した日付を尊重して触らない
+ *   公開日時が届いた … 12:00までの公開（AM）なら当日、それより後（PM）なら翌日。境目はPC版と同じ。
+ *     当日の告知が公開より先か同時になるときだけ、公開の10分後にする。
+ *     前と同じ公開日時なら、手で直した日付を尊重して触らない
  *   自分の記事だけ届いた … 日時が空のときだけ、今日の翌日
  * 時刻は、もう入っていればそれを残し、無ければ time を使う。
  */
 export function announceAt({ at = '', pub = '' }, got, { today, time, mine }) {
-  const keep = at.slice(11) || time;
-  if (got.pub) return got.pub === pub && at ? null : `${nextDay(got.pub.slice(0, 10))}T${keep}`;
+  // 「公開の10分後」で入れた時刻は選ばれた時刻ではないので、送り直しのときに引き継がない
+  const keep = (pub && at === soonAfter(pub) ? '' : at.slice(11)) || time;
+  if (got.pub) {
+    if (got.pub === pub && at) return null;
+    const day = got.pub.slice(0, 10);
+    if (got.pub.slice(11) > '12:00') return `${nextDay(day)}T${keep}`;
+    return `${day}T${keep}` > got.pub ? `${day}T${keep}` : soonAfter(got.pub);
+  }
   return mine && !at ? `${nextDay(today)}T${keep}` : null;
 }
 
@@ -114,6 +125,25 @@ export function announceAt({ at = '', pub = '' }, got, { today, time, mine }) {
 export function cleanTimes(a) {
   const t = [...new Set((Array.isArray(a) ? a : []).filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)))].sort();
   return t.length ? t : ['12:00'];
+}
+
+/** タグのボタンの一覧（n 名前、t 入れる文章）を整える。文章が空の物は除く */
+export const cleanTags = a => (Array.isArray(a) ? a : [])
+  .map(x => ({ n: String(x?.n ?? '').trim(), t: String(x?.t ?? '').trim() })).filter(x => x.t);
+
+const endsWithTag = t => /(^|\s)[#＃]\S+$/.test(t);
+/** 文章にそのタグが入っているか。「#絵」を「#絵本」の一部と取り違えないよう、タグの切れ目まで見る */
+export function hasTag(text, tag) {
+  for (let i = text.indexOf(tag); tag && i >= 0; i = text.indexOf(tag, i + 1)) {
+    if (!endsWithTag(tag) || !/^[\p{L}\p{N}\p{M}_]/u.test(text.slice(i + tag.length))) return true;
+  }
+  return false;
+}
+/** 文章の start～end にタグを差し込む。前後の文字とくっつくとタグにならないので、間を1つ空ける */
+export function putTag(text, tag, start = text.length, end = start) {
+  const a = text.slice(0, start), b = text.slice(end);
+  const put = (/^[#＃]/.test(tag) && /\S$/.test(a) ? ' ' : '') + tag + (endsWithTag(tag) && /^\S/.test(b) ? ' ' : '');
+  return { text: a + put + b, caret: a.length + put.length };
 }
 
 /**
