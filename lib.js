@@ -17,7 +17,7 @@ export function webUrl(v) {
 export const DEFAULT_SITES = [
   { k: 'youtube', n: 'YouTube', u: 'https://studio.youtube.com/', l: 'ja', b: '', a: false, w: true },
   { k: 'xfolio', n: 'Xfolio', u: 'https://xfolio.jp/', l: 'ja', b: '', a: false, w: true },
-  { k: 'cara', n: 'Cara', u: 'https://cara.app/', l: 'en', b: '', a: false, w: true },
+  { k: 'cara', n: 'Cara', u: 'https://cara.app/', l: 'en', b: '', a: true, w: true },
   { k: 'note', n: 'note', u: 'https://note.com/notes/new', l: 'ja', b: '', a: false, w: true },
   { k: 'misskey', n: 'Misskey', u: 'https://misskey.io/share?text={text}', l: 'ja', b: '', a: true, w: true },
   { k: 'bluesky', n: 'Bluesky', u: 'https://bsky.app/intent/compose?text={text}', l: 'en', b: '', a: true, w: true },
@@ -40,6 +40,18 @@ export function migrate(v, newKey) {
     return { ...rest, k: d.k };
   }) }));
   return { ...v, cards, set, sites };
+}
+
+/**
+ * 保存した中身を、今の版の初めの値に合わせる。済んだ所は ver で覚え、二度は直さない。
+ *   1: Cara を「＋ 告知」にも並べる
+ */
+export const VER = 1;
+export function upgrade(v) {
+  const ver = v.ver || 0;
+  if (ver >= VER) return v;
+  const sites = v.sites.map(s => (ver < 1 && s.k === 'cara' ? { ...s, a: true } : s));
+  return { ...v, sites, ver: VER };
 }
 
 /** 入力されたURLを整える。使えない物は空 */
@@ -184,7 +196,22 @@ export async function fetchTitle(url, fetcher = fetch) {
 
 export const MODEL = 'gemini-3.5-flash-lite';
 
-/** 翻訳の頼み方。文面はPC版（src/main.js の translate）と同じ */
+/** タグ（行の頭か空白の後の #… ／ ＃…）を、翻訳で変わらない印 {{T0}} {{T1}} … に置き換える */
+export function maskTags(text) {
+  const tags = [];
+  const masked = text.replace(/(^|\s)([#＃][^\s#＃]+)/gu, (_, sp, t) => `${sp}{{T${tags.push(t) - 1}}}`);
+  return { masked, tags };
+}
+/** 印をタグに戻す。訳から落ちた印のタグは、最後の行の終わりに足す */
+export function unmaskTags(text, tags) {
+  const used = new Set();
+  let out = text.replace(/\{\{\s*T(\d+)\s*\}\}/g, (m, i) => (tags[i] == null ? m : (used.add(+i), tags[i])));
+  const lost = tags.filter((_, i) => !used.has(i));
+  if (lost.length) out = out.replace(/\s*$/, '') + ' ' + lost.join(' ');
+  return out;
+}
+
+/** 翻訳の頼み方。文面はPC版（src/main.js の translate）と同じで、タグの印を残す決まりだけを足した */
 export function translateRequest(text, key) {
   return {
     url: `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
@@ -196,6 +223,7 @@ export function translateRequest(text, key) {
           `Translate the following Japanese text to English.\n` +
           `- Preserve the EXACT line break structure: the output must have the same number of lines as the input\n` +
           `- Each line in the input corresponds to exactly one line in the output (blank lines stay blank)\n` +
+          `- Keep placeholders like {{T0}} exactly as they are, in the same position\n` +
           `- Return ONLY the translation, no explanations or notes\n\n` +
           `Japanese text:\n${text}`
         }] }]
@@ -204,8 +232,11 @@ export function translateRequest(text, key) {
   };
 }
 
+/** タグはそのまま残して訳す。タグしか無い文章は、頼まずにそのまま返す */
 export async function translate(text, key, fetcher = fetch) {
-  const { url, init } = translateRequest(text, key);
+  const { masked, tags } = maskTags(text);
+  if (!masked.replace(/\{\{T\d+\}\}/g, '').trim()) return text;
+  const { url, init } = translateRequest(masked, key);
   let res;
   try { res = await fetcher(url, { ...init, signal: AbortSignal.timeout(30000) }); }
   catch { throw new Error('翻訳につながらなかった。ネットの状態を確かめてほしい'); }
@@ -218,5 +249,5 @@ export async function translate(text, key, fetcher = fetch) {
   }
   const out = (data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
   if (!out) throw new Error('翻訳が空で返ってきた。もう一度押してほしい');
-  return out;
+  return unmaskTags(out, tags);
 }

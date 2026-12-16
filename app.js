@@ -1,4 +1,4 @@
-import { DEFAULT_SITES, migrate, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate } from './lib.js';
+import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate } from './lib.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -7,13 +7,13 @@ const p2=n=>String(n).padStart(2,'0');
 const local=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
 const card=o=>({id:uid(),name:'',ja:'',en:'',url:'',at:'',mat:'',sites:[],...o});
 
-// 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定, sites:[投稿先のサイト] }
+// 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定, sites:[投稿先のサイト], ver:初めの値に合わせ済みの版 }
 const SET={mat:'',gk:'',note:'',times:['12:00'],time:'12:00',tags:[]};   // times 時刻のボタン  time 自動で入る時刻  tags タグのボタン
 function load(){
   let raw=null;
-  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards)){const m=migrate(v,newKey);const set={...SET,...m.set};set.times=cleanTimes(set.times);set.tags=cleanTags(set.tags);if(!set.times.includes(set.time))set.time=set.times[0];return {...m,set}}}
+  try{raw=localStorage.getItem(KEY);const v=JSON.parse(raw);if(v&&Array.isArray(v.cards)){const m=upgrade(migrate(v,newKey));const set={...SET,...m.set};set.times=cleanTimes(set.times);set.tags=cleanTags(set.tags);if(!set.times.includes(set.time))set.time=set.times[0];return {...m,set}}}
   catch{try{localStorage.setItem(KEY+'-broken',raw)}catch{}}   // 読めない控えは捨てずに脇へ退ける
-  return {cards:[],cur:null,set:{...SET},sites:DEFAULT_SITES.map(s=>({...s}))};
+  return {cards:[],cur:null,set:{...SET},sites:DEFAULT_SITES.map(s=>({...s})),ver:VER};
 }
 function newKey(){return 's'+uid()}
 let S=load();
