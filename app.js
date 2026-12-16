@@ -1,4 +1,4 @@
-import { webUrl, parseShare, translate } from './lib.js';
+import { webUrl, parseShare, fetchTitle, translate } from './lib.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -217,9 +217,18 @@ function fromShare(){
   if(location.search)history.replaceState(null,'',location.pathname);   // 読み直しで二重に作らないため
   if(!got)return;
   const same=got.url&&S.cards.find(c=>c.url.trim()===got.url);
-  if(same){S.cur=same.id;toast('同じURLのカードがあったので、それを開いた');return}
+  if(same){S.cur=same.id;toast('同じURLのカードがあったので、それを開いた');fillName(same);return}
   const c=card({name:got.name.slice(0,120),url:got.url,sites:ANN()});S.cards.push(c);S.cur=c.id;
   toast(got.url?'共有されたURLでカードを作った':'共有された文章にURLが無かった。題名だけ入れた');
+  fillName(c);
+}
+async function fillName({id,name,url}){   // 題名が届かなかったカードだけ、後から補う
+  if(name.trim()||!url)return;
+  const t=await fetchTitle(url.trim()),c=S.cards.find(x=>x.id===id);
+  if(!c||c.name.trim())return;            // 待つ間に手で入れた名前は変えない
+  if(!t)return toast('題名は取れなかった。手で入れてほしい');
+  c.name=t;save();list();notes(cur());
+  if(cur()===c)$('#t-name').value=t;
 }
 
 // ホーム画面に置くと、記事の「共有」の行き先に出るようになる

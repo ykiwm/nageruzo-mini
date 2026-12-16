@@ -37,6 +37,23 @@ export function parseShare(params) {
   return { name: rest(title) || rest(text), url: found };
 }
 
+/**
+ * 記事の題名を取りに行く。取れなければ空。
+ * noteのアプリは共有のときURLしか渡さず、noteのページはブラウザから直接は読めない。
+ * そこで、Blueskyがリンクカードを作るときに使う入口に尋ねる（記事のURLだけが送られる）。
+ */
+export async function fetchTitle(url, fetcher = fetch) {
+  try {
+    const res = await fetcher(`https://cardyb.bsky.app/v1/extract?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) return '';
+    const d = await res.json();
+    let t = typeof d.title === 'string' ? d.title.replace(/\s+/g, ' ').trim() : '';
+    // noteの題名は「題名｜書いた人」で来るので、書いた人を外す
+    if (/(^|\.)note\.com$/.test(new URL(url).hostname)) t = t.replace(/｜[^｜]*$/, '').trim() || t;
+    return t.slice(0, 120);
+  } catch { return ''; }
+}
+
 export const MODEL = 'gemini-3.5-flash-lite';
 
 /** 翻訳の頼み方。文面はPC版（src/main.js の translate）と同じ */
