@@ -61,6 +61,12 @@ export function openUrl(u, text, firefox) {
     `S.browser_fallback_url=${encodeURIComponent(url)};end`;
 }
 
+/**
+ * Android で開いているか。大きめのタブレットの Chrome は、初めから「PC版サイト」の表示になっていて
+ * 「Linux のパソコン」と名乗る。そのため、指で触れる Linux も Android とみなす。
+ */
+export const isAndroid = (ua, touch) => /Android/.test(ua) || (/Linux/.test(ua) && touch > 0);
+
 /** 共有の途中で付く、計測用の印だけを外す */
 export function cleanUrl(v) {
   const u = new URL(v);

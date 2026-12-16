@@ -1,4 +1,4 @@
-import { DEFAULT_SITES, migrate, siteUrl, fills, limitOf, openUrl, webUrl, parseShare, fetchTitle, translate } from './lib.js';
+import { DEFAULT_SITES, migrate, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, fetchTitle, translate } from './lib.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -31,7 +31,7 @@ const cur=()=>S.cards.find(c=>c.id===S.cur)||S.cards[0];
 const nameOf=s=>def(s).n;
 const count=t=>window.Intl&&Intl.Segmenter?[...new Intl.Segmenter('ja').segment(t)].length:[...t].length;
 const text=(c,s)=>[(s.l==='en'?c.en:c.ja).trim(),c.url.trim()].filter(Boolean).join('\n\n');
-const ANDROID=/Android/.test(navigator.userAgent);   // アプリの宛名が効くのは Android だけ
+const ANDROID=isAndroid(navigator.userAgent,navigator.maxTouchPoints);   // アプリの宛名が効くのは Android だけ
 const inFirefox=d=>d.b==='firefox'&&ANDROID;
 const href=(c,s)=>{const d=def(s);return d.u?openUrl(d.u,text(c,s),inFirefox(d)):'#'};
 const state=c=>{
@@ -87,7 +87,7 @@ function notes(c){   // 入力のたびに変わる所だけを書き直す（�
     if(!(s.l==='en'?c.en:c.ja).trim())m=`${s.l==='en'?'英語':'日本語'}の文章がまだ空`;
     else if(max&&n>max)m=`${max}字を${n-max}字超えている`;
     else{bad=false;m=fill?`文章が入った投稿画面を開く（${n}${max?'/'+max:''}字）`:'文章をコピーして開く。投稿画面で貼り付ける'}
-    w.textContent=m+(d.b==='firefox'&&!bad?'・Firefox':'');w.classList.toggle('bad',bad);
+    w.textContent=m+(inFirefox(d)&&!bad?'・Firefoxで開く':'');w.classList.toggle('bad',bad);
   }
   const own=webUrl(c.mat),base=webUrl(S.set.mat),mg=$('#matgo');
   mg.hidden=!own&&!base;if(own||base)mg.href=own||base;
