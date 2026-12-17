@@ -110,6 +110,22 @@ export function isMyNote(url, user) {
   } catch { return false; }
 }
 
+/**
+ * Obsidian の「note記事一覧」プラグイン（ykiwm/obsidian-note-log）へ記事を渡すリンク。noteの記事でなければ空。
+ *   date  … noteのボタンから届いた公開日時（pub）の日。無ければ today（'YYYY-MM-DD'）
+ *   title … カードの名前
+ *   url   … 記事のURL（? から後ろは落とす）
+ * 差し込む場所と、もう載っているかは、プラグインがノートを読んで決める。
+ */
+export function noteLogUrl({ name = '', url = '', pub = '' }, today) {
+  const m = String(url).trim().match(/^https:\/\/note\.com\/([A-Za-z0-9_\-]+)\/n\/(n[0-9a-z]+)(?:[?#/]|$)/);
+  if (!m) return '';
+  const date = /^\d{4}-\d{2}-\d{2}/.test(pub) ? pub.slice(0, 10) : today;
+  const q = { date, title: String(name).trim(), url: `https://note.com/${m[1]}/n/${m[2]}` };
+  // 空白を「+」にせず %20 で送る（受け手が「+」を空白と読むとは限らないため）
+  return 'obsidian://note-log?' + Object.entries(q).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+}
+
 // 公開の10分後。'YYYY-MM-DDTHH:MM' で受けて返す
 const soonAfter = pub => new Date(Date.parse(`${pub}Z`) + 6e5).toISOString().slice(0, 16);
 

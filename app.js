@@ -1,4 +1,4 @@
-import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate } from './lib.js';
+import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate, noteLogUrl } from './lib.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -98,6 +98,15 @@ function notes(c){   // 入力のたびに変わる所だけを書き直す（�
     else{bad=false;m=fill?`文章が入った投稿画面を開く（${n}${max?'/'+max:''}字）`:'文章をコピーして開く。投稿画面で貼り付ける'}
     w.textContent=m+(inFirefox(d)&&!bad?'・Firefoxで開く':'');w.classList.toggle('bad',bad);
   }
+  // noteの記事なら、Obsidian の記事一覧へ書くボタンを出す（noteのユーザー名を入れていれば、自分の記事だけ）
+  const today=local(new Date()).slice(0,10),obs=noteLogUrl(c,today),ob=$('#obs');
+  const showObs=!!obs&&(!S.set.note||isMyNote(c.url.trim(),S.set.note));
+  $('#obsf').hidden=!showObs;
+  if(showObs){
+    ob.href=obs;ob.classList.toggle('done',!!c.obs);ob.textContent=c.obs?'書いた（もう一度送る）':'Obsidianの記事一覧に書く';
+    const day=obs.match(/date=([\d-]+)/)[1].replace(/-/g,'/');
+    $('#obsw').textContent=c.pub?`公開日の ${day} の記事として書く。`:`公開日が届いていないので、今日の ${day} の記事として書く。`;
+  }
   const own=webUrl(c.mat),base=webUrl(S.set.mat),mg=$('#matgo');
   mg.hidden=!own&&!base;if(own||base)mg.href=own||base;
   mg.textContent=own?'素材を開く':'いつものフォルダを開く';
@@ -126,6 +135,7 @@ function main(){
   <div class="cols"><section aria-label="投稿の中身">
     ${ta('ja','日本語')}${ta('en','英語')}
     <div class="f"><label><span class="cap">共有するURL<em>文章の最後に付く</em></span><input data-f="url" id="t-url" inputmode="url" autocapitalize="off" placeholder="https://" value="${esc(c.url)}"></label></div>
+    <div class="f" id="obsf" hidden><div class="row"><a class="btn go" id="obs" href="#"></a></div><p class="w" id="obsw"></p></div>
     <div class="f"><label><span class="cap">素材のフォルダ<em>ドライブなどのリンク</em></span><input data-f="mat" id="t-mat" autocapitalize="off" placeholder="フォルダのリンクを貼る" value="${esc(c.mat)}"></label><div class="row"><a class="btn go" id="matgo" target="_blank" rel="noopener"></a></div><p class="w" id="matw"></p></div>
     <div class="f"><div class="two"><label><span class="cap">知らせてほしい日</span><input type="date" id="t-day" value="${c.at.slice(0,10)}"></label><label><span class="cap">時刻</span><input type="time" id="t-time" value="${c.at.slice(11)}"></label></div>
       <div class="row" id="times">${S.set.times.map(t=>`<button data-time="${t}">${t}</button>`).join('')}<button class="back" id="tedit">時刻を編集</button></div>
@@ -177,6 +187,7 @@ M.addEventListener('click',e=>{
   if(b.id==='tedit')return openTimes();
   if(b.id==='clr')return setAt(c,'');
   if(b.id==='cal'){c.cal=c.at;notes(c);save();return}
+  if(b.id==='obs'){c.obs=true;notes(c);save();toast('Obsidianを開く。もう載っている記事なら、書き足さずに知らせる');return}
   if(b.id==='tr')return doTranslate(c,b);
   if(b.id==='add')return openAdd();
   if(b.id==='rm'){const i=S.cards.indexOf(c);S.cards.splice(i,1);S.cur=S.cards[0]?.id;main();toast('カードを削除した','元に戻す',()=>{S.cards.splice(i,0,c);S.cur=c.id;main()});return}
