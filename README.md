@@ -46,9 +46,9 @@ Firefox の Tampermonkey に <https://ykiwm.github.io/nageruzo-mini/note.user.js
 - 公開日を変えたら、もう一度送る。同じカードの日だけが直り、時刻と文章は残る
 - 隣の「設定」に小型版のアプリの名前（Chrome の `chrome://webapks` で見られる）を入れると、共有の画面を通らずに開く
 
-## Obsidian の記事一覧に書く
+## noteの公開記事一覧(Obsidian)
 
-カードのURLが noteの記事なら、URLの欄の下に「Obsidianの記事一覧に書く」が出る（設定に noteのユーザー名があれば、自分の記事だけ）。
+カードのURLが noteの記事なら、青い枠の一番下（カレンダーの下）に「noteの公開記事一覧(Obsidian)」が出る（設定に noteのユーザー名があれば、自分の記事だけ）。
 押すと Obsidian が開き、プラグイン「note記事一覧」（<https://github.com/ykiwm/obsidian-note-log>）が公開記事一覧ノートへ3行で書き足す。
 
 - 日付は、noteのボタンから届いた公開日。届いていなければ押した日（今日）

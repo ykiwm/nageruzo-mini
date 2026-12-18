@@ -98,12 +98,12 @@ function notes(c){   // 入力のたびに変わる所だけを書き直す（�
     else{bad=false;m=fill?`文章が入った投稿画面を開く（${n}${max?'/'+max:''}字）`:'文章をコピーして開く。投稿画面で貼り付ける'}
     w.textContent=m+(inFirefox(d)&&!bad?'・Firefoxで開く':'');w.classList.toggle('bad',bad);
   }
-  // noteの記事なら、Obsidian の記事一覧へ書くボタンを出す（noteのユーザー名を入れていれば、自分の記事だけ）
+  // noteの記事なら、Obsidian の記事一覧へ書くボタン（noteの公開記事一覧）を出す（noteのユーザー名を入れていれば、自分の記事だけ）
   const today=local(new Date()).slice(0,10),obs=noteLogUrl(c,today),ob=$('#obs');
   const showObs=!!obs&&(!S.set.note||isMyNote(c.url.trim(),S.set.note));
   $('#obsf').hidden=!showObs;
   if(showObs){
-    ob.href=obs;ob.classList.toggle('done',!!c.obs);ob.textContent=c.obs?'書いた（もう一度送る）':'Obsidianの記事一覧に書く';
+    ob.href=obs;ob.classList.toggle('done',!!c.obs);ob.textContent=c.obs?'書いた（もう一度送る）':'noteの公開記事一覧(Obsidian)';
     const day=obs.match(/date=([\d-]+)/)[1].replace(/-/g,'/');
     $('#obsw').textContent=c.pub?`公開日の ${day} の記事として書く。`:`公開日が届いていないので、今日の ${day} の記事として書く。`;
   }
@@ -132,15 +132,16 @@ function main(){
   const ta=(k,t)=>`<div class="f"><div class="hd"><label for="t-${k}">${t}</label>${k==='en'?'<button id="tr">日本語から翻訳</button>':''}<button data-copy="${k}">コピー</button></div><textarea data-f="${k}" id="t-${k}">${esc(c[k])}</textarea>${k==='ja'?'<div class="row" id="tags"></div>':''}</div>`;
   $('#main').innerHTML=`<p class="alert" id="due" hidden>告知の時刻になった。投稿先を上から順に開いて投稿する。</p>
   <div class="top"><label><span class="cap">カードの名前<em>作品名や記事名</em></span><input data-f="name" id="t-name" value="${esc(c.name)}"></label><button data-copy="name">コピー</button><button id="rm">削除</button></div>
-  <div class="cols"><section aria-label="投稿の中身">
+  <div class="cols"><section aria-label="投稿の中身"><div class="box red">
     ${ta('ja','日本語')}${ta('en','英語')}
     <div class="f"><label><span class="cap">共有するURL<em>文章の最後に付く</em></span><input data-f="url" id="t-url" inputmode="url" autocapitalize="off" placeholder="https://" value="${esc(c.url)}"></label></div>
-    <div class="f" id="obsf" hidden><div class="row"><a class="btn go" id="obs" href="#"></a></div><p class="w" id="obsw"></p></div>
     <div class="f"><label><span class="cap">素材のフォルダ<em>ドライブなどのリンク</em></span><input data-f="mat" id="t-mat" autocapitalize="off" placeholder="フォルダのリンクを貼る" value="${esc(c.mat)}"></label><div class="row"><a class="btn go" id="matgo" target="_blank" rel="noopener"></a></div><p class="w" id="matw"></p></div>
+  </div><div class="box blue">
     <div class="f"><div class="two"><label><span class="cap">知らせてほしい日</span><input type="date" id="t-day" value="${c.at.slice(0,10)}"></label><label><span class="cap">時刻</span><input type="time" id="t-time" value="${c.at.slice(11)}"></label></div>
       <div class="row" id="times">${S.set.times.map(t=>`<button data-time="${t}">${t}</button>`).join('')}<button class="back" id="tedit">時刻を編集</button></div>
       <div class="row"><a class="btn go" id="cal" target="_blank" rel="noopener">カレンダーに入れる</a><button id="clr">日時を消す</button></div><p class="w bad" id="calw" hidden></p></div>
-  </section><section aria-label="投稿先" id="main-sites"><h2>投稿先</h2><p class="hint">上から順に開いて投稿する。一度開いたボタンは黒くなる。</p>
+    <div class="f" id="obsf" hidden><div class="row"><a class="btn go" id="obs" href="#"></a></div><p class="w" id="obsw"></p></div>
+  </div></section><section aria-label="投稿先" id="main-sites" class="box yellow"><h2>投稿先</h2><p class="hint">上から順に開いて投稿する。一度開いたボタンは黒くなる。</p>
     <ul id="sites"></ul><button id="add">＋ 投稿先を足す</button></section></div>`;
   placed=false;tags(c);sites();
 }
