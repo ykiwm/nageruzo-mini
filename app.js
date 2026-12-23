@@ -1,4 +1,5 @@
-import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate, noteLogUrl } from './lib.js';
+import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate, noteLogUrl, shareProblem, sizeOf } from './lib.js';
+import { putMat, delMat, matsOf, sweepMats, thumb, toPng } from './mats.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -60,7 +61,9 @@ function toast(m,label,fn){
   t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,label?8000:4500);
 }
 // 画面が切り替わる前に済ませたいので、まずその場で終わるやり方でコピーする
+let clip=null;   // 最後にコピーしたのが画像なら、そのカードのid
 function copy(v){
+  clip=null;
   const a=document.createElement('textarea'),back=document.activeElement;
   a.value=v;a.readOnly=true;a.style.cssText='position:fixed;top:0;left:0;opacity:0';
   document.body.append(a);a.select();let ok=false;
@@ -135,6 +138,8 @@ function main(){
   <div class="cols"><section aria-label="投稿の中身"><div class="box red">
     ${ta('ja','日本語')}${ta('en','英語')}
     <div class="f"><label><span class="cap">共有するURL<em>文章の最後に付く</em></span><input data-f="url" id="t-url" inputmode="url" autocapitalize="off" placeholder="https://" value="${esc(c.url)}"></label></div>
+    <div class="f"><div class="cap">素材置き場<em>この端末の中に写しをしまう</em></div><ul id="mats"></ul>
+      <div class="row"><button class="go" id="madd">画像・動画を足す</button><button id="mshare" hidden>まとめて共有</button></div><p class="w" id="mw"></p></div>
     <div class="f"><label><span class="cap">素材のフォルダ<em>ドライブなどのリンク</em></span><input data-f="mat" id="t-mat" autocapitalize="off" placeholder="フォルダのリンクを貼る" value="${esc(c.mat)}"></label><div class="row"><a class="btn go" id="matgo" target="_blank" rel="noopener"></a></div><p class="w" id="matw"></p></div>
   </div><div class="box blue">
     <div class="f"><div class="two"><label><span class="cap">知らせてほしい日</span><input type="date" id="t-day" value="${c.at.slice(0,10)}"></label><label><span class="cap">時刻</span><input type="time" id="t-time" value="${c.at.slice(11)}"></label></div>
@@ -143,7 +148,7 @@ function main(){
     <div class="f" id="obsf" hidden><div class="row"><a class="btn go" id="obs" href="#"></a></div><p class="w" id="obsw"></p></div>
   </div></section><section aria-label="投稿先" id="main-sites" class="box yellow"><h2>投稿先</h2><p class="hint">上から順に開いて投稿する。一度開いたボタンは黒くなる。</p>
     <ul id="sites"></ul><button id="add">＋ 投稿先を足す</button></section></div>`;
-  placed=false;tags(c);sites();
+  placed=false;tags(c);sites();mats();
 }
 const addCard=c=>{S.cards.push(c);S.cur=c.id;main();scrollTo(0,0)};
 
@@ -184,6 +189,9 @@ M.addEventListener('click',e=>{
   if(d.copy){if(!c[d.copy].trim())return toast('まだ空なので、コピーする物がない');copy(c[d.copy]).then(ok=>toast(ok?'コピーした':'コピーできなかった。長押しで選んでほしい'));return}
   if(d.time)return pickTime(c,d.time);
   if(d.tag)return addTag(c,d.tag);
+  if(b.id==='madd'){picking=c.id;picker.value='';picker.click();return}
+  if(b.id==='mshare')return shareMats(c,held);
+  if(d.m){const m=held.find(x=>x.id===b.closest('li').dataset.m);return m&&({copy:copyMat,share:(c,m)=>shareMats(c,[m]),del:dropMat})[d.m](c,m)}
   if(b.id==='gedit')return openTags();
   if(b.id==='tedit')return openTimes();
   if(b.id==='clr')return setAt(c,'');
@@ -194,13 +202,66 @@ M.addEventListener('click',e=>{
   if(b.id==='rm'){const i=S.cards.indexOf(c);S.cards.splice(i,1);S.cur=S.cards[0]?.id;main();toast('カードを削除した','元に戻す',()=>{S.cards.splice(i,0,c);S.cur=c.id;main()});return}
   const li=b.closest('li');if(!li)return;
   const i=c.sites.findIndex(s=>s.id===li.dataset.s),s=c.sites[i];
-  if(d.a==='open'){const fill=fills(def(s).u);s.done=true;notes(c);list();save();copy(text(c,s)).then(ok=>toast(fill?`${nameOf(s)}の投稿画面を開く`:ok?`文章をコピーした。${nameOf(s)}で貼り付ける`:'コピーできなかった。文章の上の「コピー」を使ってほしい'))}
+  if(d.a==='open'){const fill=fills(def(s).u);s.done=true;notes(c);list();save();
+    if(fill&&clip===c.id)return toast(`${nameOf(s)}の投稿画面を開く。コピーした画像を貼り付ける`);   // 文章はURLで届くので、画像を消さない
+    copy(text(c,s)).then(ok=>toast(fill?`${nameOf(s)}の投稿画面を開く`:ok?`文章をコピーした。${nameOf(s)}で貼り付ける`:'コピーできなかった。文章の上の「コピー」を使ってほしい'))}
   if(d.a==='undo'){s.done=false;notes(c);list();save();li.querySelector('a').focus()}
   if(d.a==='up'||d.a==='down'){const j=i+(d.a==='up'?-1:1);[c.sites[i],c.sites[j]]=[c.sites[j],c.sites[i]];sites();
     const q=$(`li[data-s="${s.id}"]`),k=q.querySelector(`[data-a=${d.a}]`);(k.disabled?q.querySelector('.mv button:not(:disabled)'):k)?.focus()}
   if(d.a==='lang'){s.l=s.l==='en'?'ja':'en';sites();$(`li[data-s="${s.id}"] .lang`).focus()}
   if(d.a==='del'){c.sites.splice(i,1);sites();toast(`${nameOf(s)}を外した`,'元に戻す',()=>{c.sites.splice(i,0,s);S.cur=c.id;main()})}
 });
+
+// 素材置き場。held は今のカードの分で、画面に出ている物と同じ
+let held=[],urls=[],picking=null;
+const picker=document.createElement('input');   // 写真を選ぶ間に画面を描き直しても消えないよう、画面の外に持つ
+Object.assign(picker,{type:'file',multiple:true,accept:'image/*,video/*'});
+const isPic=m=>m.blob.type.startsWith('image/');
+async function mats(){
+  const id=cur()?.id;let a;
+  try{a=await matsOf(id)}catch{const w=$('#mw');if(w){w.textContent='素材置き場を開けなかった。ページを読み直してほしい。';w.classList.add('bad')}return}
+  if(cur()?.id!==id||!$('#mats'))return;   // 待つ間に別のカードへ移った
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];held=a;
+  $('#mats').innerHTML=a.map(m=>{
+    const u=URL.createObjectURL(m.th||m.blob),n=esc(m.name);urls.push(u);
+    return `<li data-m="${m.id}">${isPic(m)?`<img src="${u}" alt="${n}">`:`<video src="${u}#t=0.1" preload="metadata" muted playsinline controls aria-label="${n}"></video>`}
+    <p><span>${n}</span>${sizeOf(m.blob.size)}${m.blob.type==='image/gif'?'・GIF':''}</p>
+    ${isPic(m)?`<button class="go" data-m="copy" aria-label="${n}をコピー">コピー</button>`:''}<button data-m="share" aria-label="${n}を共有">共有</button><button data-m="del" aria-label="${n}を置き場から消す">消す</button></li>`}).join('');
+  $('#mshare').hidden=a.length<2;
+  $('#mw').textContent=a.length?'画像は「コピー」してから投稿先を開き、投稿画面で貼り付ける。文章もコピーして開くサイトでは、文章を貼った後に戻って画像をコピーする。':'足した画像は、投稿画面へ貼り付けたり、アプリへ共有したりできる。';
+}
+picker.onchange=async()=>{
+  const card=picking,files=[...picker.files],b=$('#madd');if(!files.length)return;
+  if(b){b.disabled=true;b.textContent='しまっている…'}
+  let ng=0,full=false,at=Date.now();
+  for(const f of files){   // 1つがだめでも、ほかは残るように1つずつしまう
+    try{await putMat({id:uid(),card,at:at++,name:f.name,blob:f,th:await thumb(f)})}
+    catch(e){ng++;full||=e?.name==='QuotaExceededError'}
+  }
+  if($('#madd')){$('#madd').disabled=false;$('#madd').textContent='画像・動画を足す'}
+  await mats();
+  toast(!ng?`素材を${files.length}個しまった`:`${files.length}個のうち${ng}個をしまえなかった。${full?'端末の空き容量を確かめてほしい':'端末の中にある画像か確かめてほしい'}`);
+};
+function copyMat(c,m){
+  // PNGに直し終わるのを待ってから頼むと断られるので、「後で渡す」約束の形で先に頼む
+  let p;try{p=navigator.clipboard.write([new ClipboardItem({'image/png':toPng(m.blob)})])}catch(e){p=Promise.reject(e)}
+  return p.then(()=>{clip=c.id;toast(m.blob.type==='image/gif'?'画像をコピーした。動くGIFは、止まった絵になる':'画像をコピーした。投稿画面で貼り付ける')},
+    ()=>toast('画像をコピーできなかった。「共有」を使うか、投稿画面で選んでほしい'));
+}
+async function shareMats(c,a){
+  const files=a.map(m=>new File([m.blob],m.name,{type:m.blob.type})),no=shareProblem(files);
+  if(no)return toast(no);
+  if(!navigator.canShare?.({files}))return toast('このブラウザか、この種類のファイルでは、共有の画面を使えない');
+  const t=text(c,{l:c.ja.trim()?'ja':'en'});   // 文章を受け取らないアプリもあるので、コピーもしておく
+  if(t)copy(t);
+  try{await navigator.share(t?{files,text:t}:{files})}
+  catch(e){if(e.name!=='AbortError')toast('共有の画面を開けなかった。もう一度押してほしい')}
+}
+async function dropMat(c,m){
+  try{await delMat(m.id)}catch{return toast('消せなかった。もう一度押してほしい')}
+  await mats();
+  toast('素材を置き場から消した。元の画像は残っている','元に戻す',()=>putMat(m).then(mats,()=>toast('元に戻せなかった。もう一度足してほしい')));
+}
 
 function openAdd(){
   const c=cur(),left=shown().filter(d=>!c.sites.some(s=>s.k===d.k));
@@ -356,3 +417,5 @@ navigator.serviceWorker?.register('sw.js').catch(()=>{});
 navigator.storage?.persist?.().catch(()=>{});   // 端末の空きが減っても消されにくくする
 
 fromHash();fromShare();main();
+// 消したカードの素材は、「元に戻す」が使えるようすぐには消さず、次に開いたときに片付ける。カードが読めなかったことがある端末では片付けない
+if(!localStorage.getItem(KEY+'-broken'))sweepMats(()=>JSON.parse(localStorage.getItem(KEY)).cards.map(c=>c.id)).catch(()=>{});

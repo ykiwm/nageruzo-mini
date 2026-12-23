@@ -210,6 +210,17 @@ export async function fetchTitle(url, fetcher = fetch) {
   } catch { return ''; }
 }
 
+/** Android の共有画面へ一度に渡せる上限（Chrome の決まり） */
+export const SHARE_MAX = 10, SHARE_BYTES = 50 * 1024 * 1024;
+/** ファイルの一覧を共有できないわけ。できるなら空 */
+export function shareProblem(files) {
+  if (files.length > SHARE_MAX) return `一度に共有できるのは${SHARE_MAX}個まで。1つずつの「共有」を使ってほしい`;
+  if (files.reduce((n, f) => n + f.size, 0) > SHARE_BYTES) return `一度に共有できるのは合わせて50MBまで。${files.length > 1 ? '1つずつの「共有」を使ってほしい' : '投稿画面で、元のファイルを選んでほしい'}`;
+  return '';
+}
+/** ファイルの大きさの見せ方 */
+export const sizeOf = n => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`);
+
 export const MODEL = 'gemini-3.5-flash-lite';
 
 /** タグ（行の頭か空白の後の #… ／ ＃…）を、翻訳で変わらない印 {{T0}} {{T1}} … に置き換える */

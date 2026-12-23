@@ -83,6 +83,13 @@ button:disabled{opacity:.6}
 .sd span{display:block;font-size:13.5px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #eu{min-height:76px;overflow-wrap:anywhere}
+#mats{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px}
+#mats li{border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-wrap:wrap;gap:6px;align-content:start}
+#mats img,#mats video{width:100%;height:132px;object-fit:contain;background:var(--field);border-radius:4px}
+#mats p{flex:1 0 100%;margin:0;font-size:13.5px;color:var(--sub)}
+#mats p span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mats button{flex:1 1 auto;padding:6px 8px;font-size:14.5px}
+#mats .go{flex-basis:100%}
 #times button:not(.back){min-width:72px;font-weight:700}
 #tags button:not(.back){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #tags .yet{background:light-dark(#fdecec,#4a2326);border-color:light-dark(#e6a9a9,#8f4a4e)}
