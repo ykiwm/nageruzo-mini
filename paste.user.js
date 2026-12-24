@@ -1,11 +1,18 @@
 // ==UserScript==
-// @name         ナゲルゾーPから動くまま貼る（Bluesky・Misskey）
+// @name         ナゲルゾーPから動くまま貼る
 // @namespace    https://ykiwm.github.io/nageruzo-mini/
-// @version      1.0
+// @version      1.1
 // @description  ナゲルゾーP 小型版の「動くままコピー」でコピーしたGIFや動画を、貼り付けたときに元のファイルへ戻す
 // @match        https://bsky.app/*
 // @match        https://misskey.io/*
 // @match        https://*/share?*
+// @match        https://discord.com/*
+// @match        https://cara.app/*
+// @match        https://*.cara.app/*
+// @match        https://xfolio.jp/*
+// @match        https://*.xfolio.jp/*
+// @match        https://note.com/*
+// @match        https://editor.note.com/*
 // @grant        none
 // @noframes
 // @run-at       document-start
@@ -14,18 +21,36 @@
 // ==/UserScript==
 
 // 貼り付けられた画像を読むだけで、通信は何もしない。「/share?」はMisskeyのどのサーバーでも効かせるためで、Misskeyでなければ手を出さない。
+//   Bluesky・Misskey … 貼り付けでそのまま入る
+//   ほかのサイト     … 貼り付けで入らなければファイルを持っておき、サイトの「画像を選ぶ」ボタンが押されたときに、選ぶ画面の代わりに渡す
+// ほかのサイトを足すときは、Tampermonkey の「ユーザーによるマッチ」にそのURLを書けばよい。
 (() => {
   'use strict';
-  const here = () => location.hostname === 'bsky.app' || document.querySelector('meta[name="application-name"]')?.content === 'Misskey';
+  // 貼り付けで受け取ると分かっているサイト
+  const direct = () => location.hostname === 'bsky.app' || document.querySelector('meta[name="application-name"]')?.content === 'Misskey';
+  const KNOWN = /(^|\.)(discord\.com|cara\.app|xfolio\.jp|note\.com)$/;
+  const here = () => direct() || KNOWN.test(location.hostname) || !location.pathname.startsWith('/share');
 
-  let bar, timer;
-  function say(msg, keep) {
+  let bar, timer, low = false;   // low 帯を下に出す（ほかのサイトで「よける」を押したとき）
+  /** 知らせを出す。buttons は [名前, 押したときの動き] の並びで、付けるときは keep も付ける。帯の裏にあるサイトのボタンを押せるよう、文字の所は指を素通りさせる */
+  function say(msg, keep, buttons = []) {
     if (!bar) {
       bar = document.createElement('div');
       bar.setAttribute('role', 'status');
-      bar.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;border:1px solid #5c9a80;background:#10211a;color:#fff;font:16px/1.5 sans-serif;pointer-events:none';
+      bar.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;pointer-events:none;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;border:1px solid #5c9a80;background:#10211a;color:#fff;font:16px/1.5 sans-serif;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:max-content';
     }
+    // 投稿のボタンや文章の欄を隠さないよう、ほかのサイトでは上に出す
+    const place = () => { const down = low || direct(); bar.style.top = down ? '' : '12px'; bar.style.bottom = down ? '24px' : ''; };
+    place();
     bar.textContent = msg;
+    if (buttons.length) buttons = [...buttons, ['よける', () => { low = !low; place(); }]];
+    for (const [name, act] of buttons) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = name;
+      b.style.cssText = 'pointer-events:auto;min-height:44px;padding:6px 14px;border:0;border-radius:8px;background:#b4ec7a;color:#0b2a1c;font:700 15px/1.3 sans-serif;cursor:pointer';
+      b.addEventListener('click', e => { e.stopPropagation(); act(); });
+      bar.append(b);
+    }
     document.documentElement.append(bar);
     clearTimeout(timer);
     if (!keep) timer = setTimeout(() => bar.remove(), 5000);
@@ -92,10 +117,58 @@
     // Firefox は上の渡し方だとファイルを落とすので、できた合図に後から入れる
     if (ev.clipboardData && !ev.clipboardData.files.length) try { fill(ev.clipboardData); } catch { /* 次の行で補う */ }
     if (!ev.clipboardData?.files.length) Object.defineProperty(ev, 'clipboardData', { value: box });
-    el.dispatchEvent(ev);
+    const took = !el.dispatchEvent(ev);   // サイトが「こちらで受け取った」と答えたか
     // 本物の合図は、渡し終わると中身が消える。Blueskyの編集部品は後からもう一度読むので、消しておかないと2回貼られる
     for (const d of [box, ev.clipboardData]) try { d.items.clear(); } catch { /* 空にできなくても、1回目は届いている */ }
+    return took;
   }
+
+  // 貼り付けで受け取らないサイトのために持っているファイル
+  let held = null;
+  function hold(file) {
+    held = file;
+    say(`${file.name} を持っている。サイトの「画像を選ぶ」ボタンを押すと、選ぶ画面の代わりに入る。もう付いていれば「やめる」`, true,
+      [['やめる', () => { held = null; bar.remove(); }]]);
+  }
+  /** 選び口（input）が、その種類のファイルを受け取ると言っているか */
+  function accepts(input, file) {
+    const list = input.accept.toLowerCase().split(',').map(s => s.trim()).filter(Boolean), name = file.name.toLowerCase();
+    return !list.length || list.some(a => a === '*/*' || a === file.type || (a.startsWith('.') ? name.endsWith(a) : a.endsWith('/*') && file.type.startsWith(a.slice(0, -1))));
+  }
+  /** 選ぶ画面が開く代わりに、持っているファイルを入れる。入れたら true */
+  function feed(input) {
+    if (!held || input.disabled) return false;
+    const file = held;
+    if (!accepts(input, file)) {
+      const kind = file.type.split('/')[1].toUpperCase();
+      say(`このボタンは ${kind} を受け取らないようだ。別のボタンがあれば、そちらを押してほしい`, true, [['やめる', () => { held = null; bar.remove(); }]]);
+      return false;
+    }
+    held = null;
+    // ボタンを押した後で受け取りの用意をするサイトもあるので、一呼吸おいて渡す
+    setTimeout(() => {
+      const box = new DataTransfer(); box.items.add(file);
+      input.files = box.files;
+      input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      say(`${file.name} を渡した`);
+    }, 50);
+    return true;
+  }
+  addEventListener('click', ev => {
+    const el = ev.composedPath()[0];
+    if (el instanceof HTMLInputElement && el.type === 'file' && feed(el)) ev.preventDefault();
+  }, true);
+  // 画面に置かれていない選び口は、押されても上の見張りに届かない。showPicker は押した合図そのものが出ない
+  const { click, showPicker } = HTMLInputElement.prototype;
+  HTMLInputElement.prototype.click = function () {
+    if (this.type === 'file' && !this.isConnected && feed(this)) return;
+    return click.call(this);
+  };
+  if (showPicker) HTMLInputElement.prototype.showPicker = function () {
+    if (this.type === 'file' && feed(this)) return;
+    return showPicker.call(this);
+  };
 
   addEventListener('paste', async ev => {
     const d = ev.clipboardData, files = [...(d?.files || [])];
@@ -108,8 +181,15 @@
     let file;
     try { file = await unpack(files[0]); }
     catch { return say('コピーした中身が途中で変わっていて、元に戻せなかった。ナゲルゾーPでもう一度コピーしてほしい'); }
-    if (!file) { bar.remove(); return hand(target, files, strings); }   // ふつうの画像は、そのまま渡す
-    hand(target, [file], []);
-    say(`${file.name} を動くまま貼り付けた`);
+    held = null;
+    if (direct()) {
+      if (!file) { bar.remove(); return hand(target, files, strings); }   // ふつうの画像は、そのまま渡す
+      hand(target, [file], []);
+      return say(`${file.name} を動くまま貼り付けた`);
+    }
+    const it = file || files[0];
+    if (!hand(target, [it], file ? [] : strings)) return hold(it);
+    // 受け取ったと答えても、付いたかどうかまでは分からない
+    say(`${it.name} を貼り付けた。付いていなければ「ボタンから入れる」`, true, [['ボタンから入れる', () => hold(it)], ['閉じる', () => bar.remove()]]);
   }, true);
 })();

@@ -240,7 +240,7 @@ async function mats(){
     <p><span>${n}</span>${sizeOf(m.blob.size)}${m.blob.type==='image/gif'?'・GIF':''}</p>
     ${moves(m)?`<button class="go" data-m="move" aria-label="${n}を動くままコピー">動くままコピー</button>`:''}${isPic(m)?`<button class="${moves(m)?'':'go'}" data-m="copy" aria-label="${n}を${moves(m)?'止まった絵で':''}コピー">${moves(m)?'止め絵':'コピー'}</button>`:''}<button data-m="share" aria-label="${n}を共有">共有</button><button data-m="del" aria-label="${n}を置き場から消す">消す</button></li>`}).join('');
   $('#mshare').hidden=a.length<2;
-  $('#mw').textContent=a.length?'画像は「コピー」してから投稿先を開き、投稿画面で貼り付ける。文章もコピーして開くサイトでは、文章を貼った後に戻って画像をコピーする。'+(a.some(moves)?'「動くままコピー」は、スクリプトを入れたFirefoxのBlueskyとMisskeyだけで使える（入れ方は「設定」）。ほかで貼ると、砂嵐のような画像になる。':''):'足した画像は、投稿画面へ貼り付けたり、アプリへ共有したりできる。';
+  $('#mw').textContent=a.length?'画像は「コピー」してから投稿先を開き、投稿画面で貼り付ける。文章もコピーして開くサイトでは、文章を貼った後に戻って画像をコピーする。'+(a.some(moves)?'「動くままコピー」は、スクリプトを入れたFirefoxで使う（入れ方は「設定」）。スクリプトの無い所で貼ると、砂嵐のような画像になる。':''):'足した画像は、投稿画面へ貼り付けたり、アプリへ共有したりできる。';
 }
 picker.onchange=()=>addFiles(picking,[...picker.files]);
 /** ファイルをカードにしまう。しまえた物の番号を返す */
@@ -261,7 +261,7 @@ const copyMat=(c,m)=>copyPng(c,toPng(m.blob),moves(m)?'止まった絵として�
 function moveMat(c,m){
   if(m.blob.size>PACK_BYTES)return toast(`動くままコピーできるのは${sizeOf(PACK_BYTES)}まで。投稿画面で、元のファイルを選んでほしい`);
   if(m.blob.size>2e6)toast('コピーの用意をしている…');
-  return copyPng(c,toCarrier(m.blob,m.name),'動くままコピーした。FirefoxのBlueskyかMisskeyで貼り付ける');
+  return copyPng(c,toCarrier(m.blob,m.name),'動くままコピーした。Firefoxの投稿画面で貼り付ける');
 }
 function copyPng(c,png,done){
   // PNGに直し終わるのを待ってから頼むと断られるので、「後で渡す」約束の形で先に頼む
