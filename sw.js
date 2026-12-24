@@ -1,5 +1,5 @@
 // ネットが無くても開けるように、ページの部品を端末に控えておく係
-const CACHE = 'nageruzo-mini-11';   // index.html を変えたら数字を上げる
+const CACHE = 'nageruzo-mini-12';   // index.html を変えたら数字を上げる
 const FILES = ['./', 'style.css', 'app.js', 'lib.js', 'mats.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', e => {

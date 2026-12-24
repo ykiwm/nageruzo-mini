@@ -221,6 +221,25 @@ export function shareProblem(files) {
 /** ファイルの大きさの見せ方 */
 export const sizeOf = n => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`);
 
+/** 「動くままコピー」で運べる大きさの上限。大きすぎると、途中の画像を作れない */
+export const PACK_BYTES = 30 * 1024 * 1024;
+/**
+ * ファイルの中身を、1粒（RGB）に3バイトずつ入れた画像の点に置き換える。元へ戻すのは paste.user.js の unpack。
+ *   並び … 目印 'NGZ1'、説明の長さ（4バイト）、説明（JSON：name・type・size・sum）、中身
+ * クリップボードには止まったPNGしか入らないので、GIFや動画はこの形で運ぶ。透明にすると色が変わるため、すべて不透明にする
+ */
+export function packPixels(bytes, meta) {
+  const head = new TextEncoder().encode(JSON.stringify(meta)), total = 8 + head.length + bytes.length;
+  const w = Math.max(8, Math.ceil(Math.sqrt(total / 3))), h = Math.ceil(total / 3 / w);
+  const raw = new Uint8Array(w * h * 3), data = new Uint8ClampedArray(w * h * 4);
+  raw.set([78, 71, 90, 49]); new DataView(raw.buffer).setUint32(4, head.length);
+  raw.set(head, 8); raw.set(bytes, 8 + head.length);
+  for (let i = 0, o = 0; i < raw.length; i += 3, o += 4) {
+    data[o] = raw[i]; data[o + 1] = raw[i + 1]; data[o + 2] = raw[i + 2]; data[o + 3] = 255;
+  }
+  return { w, h, data };
+}
+
 export const MODEL = 'gemini-3.5-flash-lite';
 
 /** タグ（行の頭か空白の後の #… ／ ＃…）を、翻訳で変わらない印 {{T0}} {{T1}} … に置き換える */

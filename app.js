@@ -1,5 +1,5 @@
-import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate, noteLogUrl, shareProblem, sizeOf } from './lib.js';
-import { putMat, delMat, matsOf, sweepMats, thumb, toPng } from './mats.js';
+import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate, noteLogUrl, shareProblem, sizeOf, PACK_BYTES } from './lib.js';
+import { putMat, delMat, matsOf, sweepMats, thumb, toPng, toCarrier } from './mats.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -192,7 +192,7 @@ M.addEventListener('click',e=>{
   if(b.id==='madd')return byName?pickFiles(c.id):pickPhotos(c.id);
   if(b.id==='mpho')return pickPhotos(c.id);
   if(b.id==='mshare')return shareMats(c,held);
-  if(d.m){const m=held.find(x=>x.id===b.closest('li').dataset.m);return m&&({copy:copyMat,share:(c,m)=>shareMats(c,[m]),del:dropMat})[d.m](c,m)}
+  if(d.m){const m=held.find(x=>x.id===b.closest('li').dataset.m);return m&&({move:moveMat,copy:copyMat,share:(c,m)=>shareMats(c,[m]),del:dropMat})[d.m](c,m)}
   if(b.id==='gedit')return openTags();
   if(b.id==='tedit')return openTimes();
   if(b.id==='clr')return setAt(c,'');
@@ -228,6 +228,7 @@ async function pickFiles(id){
   addFiles(id,await Promise.all(hs.map(h=>h.getFile().catch(()=>null))));   // 読めなかった物は null のまま渡し、しまえなかった数に入れる
 }
 const isPic=m=>m.blob.type.startsWith('image/');
+const moves=m=>m.blob.type==='image/gif'||m.blob.type.startsWith('video/');
 async function mats(){
   const id=cur()?.id;let a;
   try{a=await matsOf(id)}catch{const w=$('#mw');if(w){w.textContent='素材置き場を開けなかった。ページを読み直してほしい。';w.classList.add('bad')}return}
@@ -237,9 +238,9 @@ async function mats(){
     const u=URL.createObjectURL(m.th||m.blob),n=esc(m.name);urls.push(u);
     return `<li data-m="${m.id}">${isPic(m)?`<img src="${u}" alt="${n}">`:`<video src="${u}#t=0.1" preload="metadata" muted playsinline controls aria-label="${n}"></video>`}
     <p><span>${n}</span>${sizeOf(m.blob.size)}${m.blob.type==='image/gif'?'・GIF':''}</p>
-    ${isPic(m)?`<button class="go" data-m="copy" aria-label="${n}をコピー">コピー</button>`:''}<button data-m="share" aria-label="${n}を共有">共有</button><button data-m="del" aria-label="${n}を置き場から消す">消す</button></li>`}).join('');
+    ${moves(m)?`<button class="go" data-m="move" aria-label="${n}を動くままコピー">動くままコピー</button>`:''}${isPic(m)?`<button class="${moves(m)?'':'go'}" data-m="copy" aria-label="${n}を${moves(m)?'止まった絵で':''}コピー">${moves(m)?'止め絵':'コピー'}</button>`:''}<button data-m="share" aria-label="${n}を共有">共有</button><button data-m="del" aria-label="${n}を置き場から消す">消す</button></li>`}).join('');
   $('#mshare').hidden=a.length<2;
-  $('#mw').textContent=a.length?'画像は「コピー」してから投稿先を開き、投稿画面で貼り付ける。文章もコピーして開くサイトでは、文章を貼った後に戻って画像をコピーする。':'足した画像は、投稿画面へ貼り付けたり、アプリへ共有したりできる。';
+  $('#mw').textContent=a.length?'画像は「コピー」してから投稿先を開き、投稿画面で貼り付ける。文章もコピーして開くサイトでは、文章を貼った後に戻って画像をコピーする。'+(a.some(moves)?'「動くままコピー」は、スクリプトを入れたFirefoxのBlueskyとMisskeyだけで使える（入れ方は「設定」）。ほかで貼ると、砂嵐のような画像になる。':''):'足した画像は、投稿画面へ貼り付けたり、アプリへ共有したりできる。';
 }
 picker.onchange=()=>addFiles(picking,[...picker.files]);
 /** ファイルをカードにしまう。しまえた物の番号を返す */
@@ -256,10 +257,16 @@ async function addFiles(card,files){
   toast(!ng?`素材を${files.length}個しまった`:`${files.length}個のうち${ng}個をしまえなかった。${full?'端末の空き容量を確かめてほしい':'端末の中にある画像か確かめてほしい'}`);
   return done;
 }
-function copyMat(c,m){
+const copyMat=(c,m)=>copyPng(c,toPng(m.blob),moves(m)?'止まった絵としてコピーした。投稿画面で貼り付ける':'画像をコピーした。投稿画面で貼り付ける');
+function moveMat(c,m){
+  if(m.blob.size>PACK_BYTES)return toast(`動くままコピーできるのは${sizeOf(PACK_BYTES)}まで。投稿画面で、元のファイルを選んでほしい`);
+  if(m.blob.size>2e6)toast('コピーの用意をしている…');
+  return copyPng(c,toCarrier(m.blob,m.name),'動くままコピーした。FirefoxのBlueskyかMisskeyで貼り付ける');
+}
+function copyPng(c,png,done){
   // PNGに直し終わるのを待ってから頼むと断られるので、「後で渡す」約束の形で先に頼む
-  let p;try{p=navigator.clipboard.write([new ClipboardItem({'image/png':toPng(m.blob)})])}catch(e){p=Promise.reject(e)}
-  return p.then(()=>{clip=c.id;toast(m.blob.type==='image/gif'?'画像をコピーした。動くGIFは、止まった絵になる':'画像をコピーした。投稿画面で貼り付ける')},
+  let p;try{p=navigator.clipboard.write([new ClipboardItem({'image/png':png})])}catch(e){p=Promise.reject(e)}
+  return p.then(()=>{clip=c.id;toast(done)},
     ()=>toast('画像をコピーできなかった。「共有」を使うか、投稿画面で選んでほしい'));
 }
 async function shareMats(c,a){
@@ -405,6 +412,8 @@ $('#glist').onclick=e=>{
   const li=$(`#glist li[data-i="${j}"]`);(li.querySelector(`[data-a=${b.dataset.a}]:not(:disabled)`)||li.querySelector('.mv button:not(:disabled)'))?.focus();
 };
 
+if(ANDROID)$('#pscript').href=openUrl($('#pscript').href,'',true);   // 入れる先は Firefox なので、Firefox で開く
+if(ANDROID)$('#pscript').removeAttribute('target');
 function openSet(){const s=S.set;$('#nu').value=s.note;$('#mf').value=s.mat;$('#gk').value=s.gk;$('#serr').hidden=true;$('#dset').showModal()}
 $('#setb').onclick=openSet;
 $('#saveset').onclick=()=>{

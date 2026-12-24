@@ -1,3 +1,5 @@
+import { packPixels } from './lib.js';
+
 // 素材置き場：画像や動画の写しを、この端末のブラウザの中（IndexedDB）にしまう。文字用の保存場所には大きすぎるため分けてある
 // 1件の形：{ id, card:カードのid, at:足した順, name, blob:中身, th:見本（元が小さい画像と動画では null） }
 
@@ -26,13 +28,23 @@ export async function sweepMats(cardIds){
   for(const m of all)if(!keep.has(m.card))await delMat(m.id);
 }
 
+const toBlob=(c,type)=>new Promise((ok,ng)=>c.toBlob(v=>v?ok(v):ng(new Error('画像に直せなかった')),type));
 async function draw(blob,max,type){
   const b=await createImageBitmap(blob),k=Math.min(1,max/Math.max(b.width,b.height));
   const c=document.createElement('canvas');c.width=Math.max(1,Math.round(b.width*k));c.height=Math.max(1,Math.round(b.height*k));
   const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(b,0,0,c.width,c.height);b.close();
-  return new Promise((ok,ng)=>c.toBlob(v=>v?ok(v):ng(new Error('画像に直せなかった')),type));
+  return toBlob(c,type);
 }
 /** 大きな写真は、並べても重くならないよう小さな見本を作る。小さい画像（ドット絵など）は元のまま見せる */
 export const thumb=async f=>f.type.startsWith('image/')&&f.size>5e5?draw(f,480,'image/webp').catch(()=>null):null;
 /** コピーに使えるのは PNG だけなので、ほかの形の画像は PNG に直す */
 export const toPng=async f=>f.type==='image/png'?f:draw(f,Infinity,'image/png');
+/** GIFや動画を、中身を色の粒に置き換えたPNGにする。貼る側では paste.user.js が元に戻す */
+export async function toCarrier(f,name){
+  const bytes=new Uint8Array(await f.arrayBuffer());
+  const sum=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
+  const {w,h,data}=packPixels(bytes,{name,type:f.type,size:bytes.length,sum});
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  c.getContext('2d').putImageData(new ImageData(data,w,h),0,0);
+  return toBlob(c,'image/png');
+}
