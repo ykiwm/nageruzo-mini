@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ナゲルゾーPから動くまま貼る
 // @namespace    https://ykiwm.github.io/nageruzo-mini/
-// @version      1.1
+// @version      1.2
 // @description  ナゲルゾーP 小型版の「動くままコピー」でコピーしたGIFや動画を、貼り付けたときに元のファイルへ戻す
 // @match        https://bsky.app/*
 // @match        https://misskey.io/*
@@ -23,6 +23,7 @@
 // 貼り付けられた画像を読むだけで、通信は何もしない。「/share?」はMisskeyのどのサーバーでも効かせるためで、Misskeyでなければ手を出さない。
 //   Bluesky・Misskey … 貼り付けでそのまま入る
 //   ほかのサイト     … 貼り付けで入らなければファイルを持っておき、サイトの「画像を選ぶ」ボタンが押されたときに、選ぶ画面の代わりに渡す
+//   Cara             … 長押しで「貼り付け」が出ないので、「ナゲルゾーPから貼る」ボタンも出す
 // ほかのサイトを足すときは、Tampermonkey の「ユーザーによるマッチ」にそのURLを書けばよい。
 (() => {
   'use strict';
@@ -31,7 +32,19 @@
   const KNOWN = /(^|\.)(discord\.com|cara\.app|xfolio\.jp|note\.com)$/;
   const here = () => direct() || KNOWN.test(location.hostname) || !location.pathname.startsWith('/share');
 
+  const CARA = /(^|\.)cara\.app$/.test(location.hostname);
+
   let bar, timer, low = false;   // low 帯を下に出す（ほかのサイトで「よける」を押したとき）
+  /** サイトに気づかれずに押せるボタンを作る。窓の外を押すと閉じる投稿画面でも、閉じさせない */
+  function button(name, act) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = name;
+    b.style.cssText = 'pointer-events:auto;min-height:44px;padding:6px 14px;border:0;border-radius:8px;background:#b4ec7a;color:#0b2a1c;font:700 15px/1.3 sans-serif;cursor:pointer';
+    for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'focusin', 'click']) b.addEventListener(t, e => e.stopPropagation());
+    b.addEventListener('mousedown', e => e.preventDefault());   // 文章の欄からカーソルを奪わない
+    b.addEventListener('click', act);
+    return b;
+  }
   /** 知らせを出す。buttons は [名前, 押したときの動き] の並びで、付けるときは keep も付ける。帯の裏にあるサイトのボタンを押せるよう、文字の所は指を素通りさせる */
   function say(msg, keep, buttons = []) {
     if (!bar) {
@@ -44,13 +57,7 @@
     place();
     bar.textContent = msg;
     if (buttons.length) buttons = [...buttons, ['よける', () => { low = !low; place(); }]];
-    for (const [name, act] of buttons) {
-      const b = document.createElement('button');
-      b.type = 'button'; b.textContent = name;
-      b.style.cssText = 'pointer-events:auto;min-height:44px;padding:6px 14px;border:0;border-radius:8px;background:#b4ec7a;color:#0b2a1c;font:700 15px/1.3 sans-serif;cursor:pointer';
-      b.addEventListener('click', e => { e.stopPropagation(); act(); });
-      bar.append(b);
-    }
+    for (const [name, act] of buttons) bar.append(button(name, act));
     document.documentElement.append(bar);
     clearTimeout(timer);
     if (!keep) timer = setTimeout(() => bar.remove(), 5000);
@@ -127,7 +134,7 @@
   let held = null;
   function hold(file) {
     held = file;
-    say(`${file.name} を持っている。サイトの「画像を選ぶ」ボタンを押すと、選ぶ画面の代わりに入る。もう付いていれば「やめる」`, true,
+    say(`${file.name} を持っている。${CARA ? '投稿画面の画像のアイコン' : 'サイトの「画像を選ぶ」ボタン'}を押すと、選ぶ画面の代わりに入る。もう付いていれば「やめる」`, true,
       [['やめる', () => { held = null; bar.remove(); }]]);
   }
   /** 選び口（input）が、その種類のファイルを受け取ると言っているか */
@@ -170,6 +177,34 @@
     return showPicker.call(this);
   };
 
+  const BROKEN = 'コピーした中身が途中で変わっていて、元に戻せなかった。ナゲルゾーPでもう一度コピーしてほしい';
+
+  // 長押しの「貼り付け」の代わり。クリップボードを直接読むので、Firefox が小さな「貼り付け」の確認を出す
+  async function pull() {
+    if (!navigator.clipboard?.read) return say('このFirefoxでは、ボタンから貼れない。画像のアイコンから選んでほしい');
+    let png;
+    try {
+      const item = (await navigator.clipboard.read()).find(i => i.types.includes('image/png'));
+      if (!item) return say('コピーした画像が見つからない。ナゲルゾーPでコピーしてから、もう一度押してほしい');
+      png = await item.getType('image/png');
+    } catch (e) {
+      return say(e.name === 'NotAllowedError' ? '貼り付けが許されなかった。もう一度押して、出てきた「貼り付け」を選んでほしい' : `クリップボードを読めなかった（${e.name}）`);
+    }
+    say('貼り付けた画像を調べている…', true);
+    try { hold(await unpack(png) || new File([png], 'image.png', { type: 'image/png' })); }
+    catch { say(BROKEN); }
+  }
+  if (CARA) {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:12px;bottom:96px;z-index:2147483646;display:flex;gap:4px;pointer-events:none';
+    let gone = false;
+    const x = button('×', () => { gone = true; box.remove(); });
+    x.setAttribute('aria-label', '「ナゲルゾーPから貼る」を、読み直すまで隠す');
+    box.append(button('ナゲルゾーPから貼る', pull), x);
+    // サイトが画面を描き終えてから置く。描き直しで消されたら、また置く
+    setInterval(() => { if (!gone && !box.isConnected && document.readyState === 'complete') document.documentElement.append(box); }, 1000);
+  }
+
   addEventListener('paste', async ev => {
     const d = ev.clipboardData, files = [...(d?.files || [])];
     // 自分で作り直した合図（isTrusted でない物）には、もう触らない
@@ -180,7 +215,7 @@
     say('貼り付けた画像を調べている…', true);
     let file;
     try { file = await unpack(files[0]); }
-    catch { return say('コピーした中身が途中で変わっていて、元に戻せなかった。ナゲルゾーPでもう一度コピーしてほしい'); }
+    catch { return say(BROKEN); }
     held = null;
     if (direct()) {
       if (!file) { bar.remove(); return hand(target, files, strings); }   // ふつうの画像は、そのまま渡す
