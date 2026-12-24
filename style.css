@@ -84,6 +84,13 @@ button:disabled{opacity:.6}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #eu{min-height:76px;overflow-wrap:anywhere}
 #mats{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px}
+#blist{list-style:none;margin:10px 0;padding:0;display:flex;gap:8px;overflow-x:auto}
+#blist li{flex:0 0 112px;font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#blist img,#blist video{display:block;width:112px;height:84px;object-fit:contain;background:var(--field);border-radius:4px}
+#bpick{display:grid;gap:8px;max-height:40vh;overflow-y:auto;padding:5px;margin:0 -5px}
+#bpick button{justify-content:space-between}
+#bpick b{overflow:hidden;text-overflow:ellipsis}
+#bpick span{font-size:13.5px;color:var(--sub);flex:none}
 #mats li{border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-wrap:wrap;gap:6px;align-content:start}
 #mats img,#mats video{width:100%;height:132px;object-fit:contain;background:var(--field);border-radius:4px}
 #mats p{flex:1 0 100%;margin:0;font-size:13.5px;color:var(--sub)}

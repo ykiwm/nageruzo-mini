@@ -139,7 +139,7 @@ function main(){
     ${ta('ja','日本語')}${ta('en','英語')}
     <div class="f"><label><span class="cap">共有するURL<em>文章の最後に付く</em></span><input data-f="url" id="t-url" inputmode="url" autocapitalize="off" placeholder="https://" value="${esc(c.url)}"></label></div>
     <div class="f"><div class="cap">素材置き場<em>この端末の中に写しをしまう</em></div><ul id="mats"></ul>
-      <div class="row"><button class="go" id="madd">画像・動画を足す</button><button id="mshare" hidden>まとめて共有</button></div><p class="w" id="mw"></p></div>
+      <div class="row"><button class="go" id="madd">画像・動画を足す</button>${byName?'<button id="mpho">写真の一覧から足す</button>':''}<button id="mshare" hidden>まとめて共有</button></div><p class="w" id="mw"></p></div>
     <div class="f"><label><span class="cap">素材のフォルダ<em>ドライブなどのリンク</em></span><input data-f="mat" id="t-mat" autocapitalize="off" placeholder="フォルダのリンクを貼る" value="${esc(c.mat)}"></label><div class="row"><a class="btn go" id="matgo" target="_blank" rel="noopener"></a></div><p class="w" id="matw"></p></div>
   </div><div class="box blue">
     <div class="f"><div class="two"><label><span class="cap">知らせてほしい日</span><input type="date" id="t-day" value="${c.at.slice(0,10)}"></label><label><span class="cap">時刻</span><input type="time" id="t-time" value="${c.at.slice(11)}"></label></div>
@@ -189,7 +189,8 @@ M.addEventListener('click',e=>{
   if(d.copy){if(!c[d.copy].trim())return toast('まだ空なので、コピーする物がない');copy(c[d.copy]).then(ok=>toast(ok?'コピーした':'コピーできなかった。長押しで選んでほしい'));return}
   if(d.time)return pickTime(c,d.time);
   if(d.tag)return addTag(c,d.tag);
-  if(b.id==='madd'){picking=c.id;picker.value='';picker.click();return}
+  if(b.id==='madd')return byName?pickFiles(c.id):pickPhotos(c.id);
+  if(b.id==='mpho')return pickPhotos(c.id);
   if(b.id==='mshare')return shareMats(c,held);
   if(d.m){const m=held.find(x=>x.id===b.closest('li').dataset.m);return m&&({copy:copyMat,share:(c,m)=>shareMats(c,[m]),del:dropMat})[d.m](c,m)}
   if(b.id==='gedit')return openTags();
@@ -216,6 +217,16 @@ M.addEventListener('click',e=>{
 let held=[],urls=[],picking=null;
 const picker=document.createElement('input');   // 写真を選ぶ間に画面を描き直しても消えないよう、画面の外に持つ
 Object.assign(picker,{type:'file',multiple:true,accept:'image/*,video/*'});
+const pickPhotos=id=>{picking=id;picker.value='';picker.click()};
+// Android の写真の一覧には名前が出ない。こちらの頼み方だと「ファイル」の画面が開き、名前・検索・並べ替えが使える
+const byName=ANDROID&&!!window.showOpenFilePicker;
+const KINDS={'image/png':['.png'],'image/jpeg':['.jpg','.jpeg'],'image/gif':['.gif'],'image/webp':['.webp'],'video/mp4':['.mp4'],'video/webm':['.webm']};
+async function pickFiles(id){
+  let hs;
+  try{hs=await showOpenFilePicker({id:'mats',multiple:true,types:[{description:'画像・動画',accept:KINDS}]})}
+  catch(e){if(e.name!=='AbortError')toast('ファイルの画面を開けなかった','写真の一覧から足す',()=>pickPhotos(id));return}
+  addFiles(id,await Promise.all(hs.map(h=>h.getFile().catch(()=>null))));   // 読めなかった物は null のまま渡し、しまえなかった数に入れる
+}
 const isPic=m=>m.blob.type.startsWith('image/');
 async function mats(){
   const id=cur()?.id;let a;
@@ -230,18 +241,21 @@ async function mats(){
   $('#mshare').hidden=a.length<2;
   $('#mw').textContent=a.length?'画像は「コピー」してから投稿先を開き、投稿画面で貼り付ける。文章もコピーして開くサイトでは、文章を貼った後に戻って画像をコピーする。':'足した画像は、投稿画面へ貼り付けたり、アプリへ共有したりできる。';
 }
-picker.onchange=async()=>{
-  const card=picking,files=[...picker.files],b=$('#madd');if(!files.length)return;
+picker.onchange=()=>addFiles(picking,[...picker.files]);
+/** ファイルをカードにしまう。しまえた物の番号を返す */
+async function addFiles(card,files){
+  const b=$('#madd'),done=[];if(!files.length)return done;
   if(b){b.disabled=true;b.textContent='しまっている…'}
   let ng=0,full=false,at=Date.now();
-  for(const f of files){   // 1つがだめでも、ほかは残るように1つずつしまう
-    try{await putMat({id:uid(),card,at:at++,name:f.name,blob:f,th:await thumb(f)})}
+  for(const [i,f] of files.entries()){   // 1つがだめでも、ほかは残るように1つずつしまう
+    try{await putMat({id:uid(),card,at:at++,name:f.name,blob:f,th:await thumb(f)});done.push(i)}
     catch(e){ng++;full||=e?.name==='QuotaExceededError'}
   }
   if($('#madd')){$('#madd').disabled=false;$('#madd').textContent='画像・動画を足す'}
   await mats();
   toast(!ng?`素材を${files.length}個しまった`:`${files.length}個のうち${ng}個をしまえなかった。${full?'端末の空き容量を確かめてほしい':'端末の中にある画像か確かめてほしい'}`);
-};
+  return done;
+}
 function copyMat(c,m){
   // PNGに直し終わるのを待ってから頼むと断られるので、「後で渡す」約束の形で先に頼む
   let p;try{p=navigator.clipboard.write([new ClipboardItem({'image/png':toPng(m.blob)})])}catch(e){p=Promise.reject(e)}
@@ -262,6 +276,36 @@ async function dropMat(c,m){
   await mats();
   toast('素材を置き場から消した。元の画像は残っている','元に戻す',()=>putMat(m).then(mats,()=>toast('元に戻せなかった。もう一度足してほしい')));
 }
+
+// ギャラリーなどの「共有」で届いた素材。sw.js が置いた物を取り出し、入れるカードを尋ねる
+const INBOX='nageruzo-inbox';
+let inbox=[],boxUrls=[];   // inbox の1件：{ key:置き場での名前, file }
+async function openInbox(){
+  if(!window.caches)return;
+  const box=await caches.open(INBOX);
+  inbox=await Promise.all((await box.keys()).map(async key=>{
+    const r=await box.match(key),b=await r.blob();
+    return {key,file:new File([b],decodeURIComponent(r.headers.get('X-Name')||'')||'共有された素材',{type:b.type})};
+  }));
+  if(!inbox.length)return;
+  boxUrls.forEach(u=>URL.revokeObjectURL(u));boxUrls=[];
+  $('#blist').innerHTML=inbox.map(({file:f})=>{const u=URL.createObjectURL(f);boxUrls.push(u);
+    return `<li>${f.type.startsWith('image/')?`<img src="${u}" alt="">`:`<video src="${u}#t=0.1" preload="metadata" muted playsinline></video>`}${esc(f.name)}</li>`}).join('');
+  const now=cur();
+  $('#bpick').innerHTML=[now,...S.cards.filter(c=>c!==now).reverse()].filter(Boolean).map(c=>
+    `<button data-c="${c.id}"><b>${esc(c.name.trim()||c.ja.trim().slice(0,30)||'名前なし')}</b><span>${c===now?'開いているカード':when(c.at)}</span></button>`).join('');
+  if(!$('#dbox').open)$('#dbox').showModal();
+}
+async function clearInbox(a){const box=await caches.open(INBOX);await Promise.all(a.map(x=>box.delete(x.key)))}
+$('#dbox').onclick=async e=>{
+  const b=e.target.closest('button');if(!b||'close' in b.dataset)return;
+  const a=inbox;$('#dbox').close();
+  if(b.id==='bdrop'){await clearInbox(a);return toast('共有された素材を捨てた。元の画像は残っている')}
+  if(b.dataset.new)addCard(card({sites:b.dataset.new==='a'?ANN():WORK()}));
+  else{S.cur=b.dataset.c;main();scrollTo(0,0)}
+  const done=await addFiles(S.cur,a.map(x=>x.file));
+  await clearInbox(done.map(i=>a[i]));   // しまえなかった物は残し、次に開いたときにまた尋ねる
+};
 
 function openAdd(){
   const c=cur(),left=shown().filter(d=>!c.sites.some(s=>s.k===d.k));
@@ -385,7 +429,8 @@ addEventListener('hashchange',()=>{fromHash();main()});
 
 // 記事の「共有」から開かれたとき
 function fromShare(){
-  const got=parseShare(new URLSearchParams(location.search));
+  const q=new URLSearchParams(location.search),got=parseShare(q);
+  if(q.get('inbox')==='ng')toast('共有された素材を受け取れなかった。端末の空き容量を確かめてほしい');
   if(location.search)history.replaceState(null,'',location.pathname);   // 読み直しで二重に作らないため
   if(!got)return;
   const same=got.url&&S.cards.find(c=>c.url.trim()===got.url);
@@ -416,6 +461,6 @@ $('#install').onclick=()=>{$('#install').hidden=true;ask?.prompt()};
 navigator.serviceWorker?.register('sw.js').catch(()=>{});
 navigator.storage?.persist?.().catch(()=>{});   // 端末の空きが減っても消されにくくする
 
-fromHash();fromShare();main();
+fromHash();fromShare();main();openInbox().catch(()=>{});
 // 消したカードの素材は、「元に戻す」が使えるようすぐには消さず、次に開いたときに片付ける。カードが読めなかったことがある端末では片付けない
 if(!localStorage.getItem(KEY+'-broken'))sweepMats(()=>JSON.parse(localStorage.getItem(KEY)).cards.map(c=>c.id)).catch(()=>{});

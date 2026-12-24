@@ -1,5 +1,5 @@
 // ネットが無くても開けるように、ページの部品を端末に控えておく係
-const CACHE = 'nageruzo-mini-10';   // index.html を変えたら数字を上げる
+const CACHE = 'nageruzo-mini-11';   // index.html を変えたら数字を上げる
 const FILES = ['./', 'style.css', 'app.js', 'lib.js', 'mats.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -15,8 +15,32 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
+// 「共有」で届いた画像や動画を、どのカードに入れるか決まるまで置いておく所（app.js が取り出す）
+const INBOX = 'nageruzo-inbox';
+// 「共有」の受け取り口。画像は置いておき、題名とURLは今まで通り ?title=… の形で画面へ渡す
+async function receive(request) {
+  const q = new URLSearchParams();
+  try {
+    const form = await request.formData();
+    const files = form.getAll('files').filter(f => typeof f !== 'string' && f.size);
+    const words = ['title', 'text', 'url'].map(k => [k, form.get(k)]).filter(([, v]) => typeof v === 'string' && v);
+    // 画像に付いてくる文章は、ファイル名だけのことが多い。URLがあるときだけカードにする
+    if (!files.length || words.some(([, v]) => /https?:\/\//.test(v))) words.forEach(([k, v]) => q.set(k, v));
+    const box = await caches.open(INBOX), now = Date.now();
+    for (const [i, f] of files.entries()) {
+      await box.put(`inbox/${now}-${String(i).padStart(3, '0')}`, new Response(f, {
+        headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Name': encodeURIComponent(f.name || '') }
+      }));
+    }
+  } catch { q.set('inbox', 'ng'); }
+  const to = new URL('./', location.href);
+  to.search = q;
+  return Response.redirect(to.href, 303);
+}
+
 self.addEventListener('fetch', e => {
   const { request } = e, url = new URL(request.url);
+  if (request.method === 'POST' && request.mode === 'navigate' && url.origin === location.origin) return e.respondWith(receive(request));
   if (request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

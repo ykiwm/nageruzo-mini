@@ -66,6 +66,15 @@
   <div class="row"><button id="sadd">＋ サイトを足す</button><button id="sback">消したサイトを戻す</button><button data-close>閉じる</button></div>
 </dialog>
 
+<dialog id="dbox" aria-labelledby="hb">
+  <h2 id="hb">共有された素材</h2>
+  <ul id="blist"></ul>
+  <p class="hint">入れるカードを選ぶ。閉じても、次に開いたときにまた尋ねる。</p>
+  <div id="bpick"></div>
+  <div class="row"><button class="go" data-new="w">＋ 作品のカードを作る</button><button class="go" data-new="a">＋ 告知のカードを作る</button></div>
+  <div class="row"><button data-close>後で決める</button><button id="bdrop">入れずに捨てる</button></div>
+</dialog>
+
 <dialog id="dsite" aria-labelledby="he">
   <h2 id="he"></h2>
   <label class="f"><span class="cap">名前</span><input id="en"></label>
