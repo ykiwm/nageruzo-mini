@@ -80,6 +80,14 @@ Firefox の Tampermonkey に <https://ykiwm.github.io/nageruzo-mini/note.user.js
 - 一度押すとボタンが黒くなる。もう一度押してもよい（二重には書かれない）
 - タブレットのノートが同期の前で古いと、PCで書いた分と二重になることがある。そのときは Obsidian で「note記事一覧を整える」を使う
 
+### カードを通さず、noteの記事の画面から書く
+
+カードを消した後や、カードを作らなかった記事は、公開した記事の画面から書ける。Firefox の Tampermonkey に <https://ykiwm.github.io/nageruzo-mini/note.user.js>（予約記事の「ナゲルゾーPへ」と同じスクリプト）を入れると、筆者と日付の行の下に「noteの公開記事一覧(Obsidian)」が出る。
+
+- 押すと Obsidian が開き、上と同じプラグインが書き足す。日付は、いつ押しても記事の公開日
+- 初めは、だれの記事にも出る。自分の記事で隣の「設定」→「（自分の名前）の記事だけに出す」を押すと、ほかの人の記事には出なくなる
+- Obsidian が開かないときは、Firefox の設定の「アプリでリンクを開く」を確かめる
+
 ## ファイル
 
 | ファイル | 中身 |
@@ -89,6 +97,6 @@ Firefox の Tampermonkey に <https://ykiwm.github.io/nageruzo-mini/note.user.js
 | `lib.js` | 画面に触らない計算（共有の読み取り・題名の取得・翻訳の頼み方） |
 | `mats.js` | 素材置き場の出し入れと、見本・PNG作り |
 | `sw.js` | 「共有」の受け取り口と、ネットが無くても開けるようにする控え。部品のファイルを増やしたら `FILES` に足す |
-| `note.user.js` | noteの予約記事の画面に「ナゲルゾーPへ」ボタンを足す Tampermonkey 用のスクリプト |
+| `note.user.js` | noteの予約記事の画面に「ナゲルゾーPへ」、公開した記事の画面に「noteの公開記事一覧(Obsidian)」のボタンを足す Tampermonkey 用のスクリプト |
 | `paste.user.js` | 「動くままコピー」したGIFや動画を、貼り付けたときに元へ戻し、「画像を貼る」ボタンを出す Tampermonkey 用のスクリプト。粒の並べ方は `lib.js` の `packPixels` と対 |
 | `manifest.webmanifest` | ホーム画面のアイコンと、「共有」の行き先になる設定 |
