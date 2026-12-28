@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ナゲルゾーPから動くまま貼る
 // @namespace    https://ykiwm.github.io/nageruzo-mini/
-// @version      1.2
-// @description  ナゲルゾーP 小型版の「動くままコピー」でコピーしたGIFや動画を、貼り付けたときに元のファイルへ戻す
+// @version      1.3
+// @description  ナゲルゾーP 小型版の「動くままコピー」でコピーしたGIFや動画を、貼り付けたときに元のファイルへ戻す。コピーした画像を貼るボタンも出す
 // @match        https://bsky.app/*
 // @match        https://misskey.io/*
 // @match        https://*/share?*
@@ -23,14 +23,16 @@
 // 貼り付けられた画像を読むだけで、通信は何もしない。「/share?」はMisskeyのどのサーバーでも効かせるためで、Misskeyでなければ手を出さない。
 //   Bluesky・Misskey … 貼り付けでそのまま入る
 //   ほかのサイト     … 貼り付けで入らなければファイルを持っておき、サイトの「画像を選ぶ」ボタンが押されたときに、選ぶ画面の代わりに渡す
-//   Cara             … 長押しで「貼り付け」が出ないので、「ナゲルゾーPから貼る」ボタンも出す
-// ほかのサイトを足すときは、Tampermonkey の「ユーザーによるマッチ」にそのURLを書けばよい。
+//   どのサイトでも   … 長押しで「貼り付け」が出ないときのために、「画像を貼る」ボタンも出す。ふつうにコピーした画像でもよい
+// ほかのサイトを足すときは、Tampermonkey の「ユーザーによるマッチ」にそのURLを書けばよい。ボタンも出る。
 (() => {
   'use strict';
   // 貼り付けで受け取ると分かっているサイト
   const direct = () => location.hostname === 'bsky.app' || document.querySelector('meta[name="application-name"]')?.content === 'Misskey';
   const KNOWN = /(^|\.)(discord\.com|cara\.app|xfolio\.jp|note\.com)$/;
-  const here = () => direct() || KNOWN.test(location.hostname) || !location.pathname.startsWith('/share');
+  // 「/share?」で開いた知らないサイトには、中で画面が移っても手を出さない
+  const viaShare = location.pathname.startsWith('/share');
+  const here = () => direct() || KNOWN.test(location.hostname) || !viaShare;
 
   const CARA = /(^|\.)cara\.app$/.test(location.hostname);
 
@@ -179,30 +181,57 @@
 
   const BROKEN = 'コピーした中身が途中で変わっていて、元に戻せなかった。ナゲルゾーPでもう一度コピーしてほしい';
 
+  /** ファイルを貼り付けとして渡す。入らなければ持っておき、「画像を選ぶ」ボタンを待つ */
+  function give(target, file, strings = []) {
+    if (!hand(target, [file], strings)) return hold(file);
+    // 受け取ったと答えても、付いたかどうかまでは分からない
+    say(`${file.name} を貼り付けた。付いていなければ「ボタンから入れる」`, true, [['ボタンから入れる', () => hold(file)], ['閉じる', () => bar.remove()]]);
+  }
+
+  // 文章の欄。ボタンを押したり Firefox の確認が出たりするとカーソルが外れることがあるので、最後に触った欄を覚えておく
+  const FIELD = 'textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+  const seen = el => el.isConnected && el.getClientRects().length > 0 && !el.disabled && !el.readOnly;
+  let last = null;
+  addEventListener('focusin', ev => {
+    const el = ev.composedPath()[0];
+    if (el instanceof Element) last = el.closest(FIELD) || last;
+  }, true);
+  const field = () => (last && seen(last) ? last : [...document.querySelectorAll(FIELD)].find(seen));
+
   // 長押しの「貼り付け」の代わり。クリップボードを直接読むので、Firefox が小さな「貼り付け」の確認を出す
   async function pull() {
     if (!navigator.clipboard?.read) return say('このFirefoxでは、ボタンから貼れない。画像のアイコンから選んでほしい');
-    let png;
+    let png, file;
     try {
       const item = (await navigator.clipboard.read()).find(i => i.types.includes('image/png'));
-      if (!item) return say('コピーした画像が見つからない。ナゲルゾーPでコピーしてから、もう一度押してほしい');
+      if (!item) return say('コピーした画像が見つからない。読めるのは最後にコピーした物だけなので、画像をコピーし直してから、もう一度押してほしい');
       png = await item.getType('image/png');
     } catch (e) {
       return say(e.name === 'NotAllowedError' ? '貼り付けが許されなかった。もう一度押して、出てきた「貼り付け」を選んでほしい' : `クリップボードを読めなかった（${e.name}）`);
     }
     say('貼り付けた画像を調べている…', true);
-    try { hold(await unpack(png) || new File([png], 'image.png', { type: 'image/png' })); }
-    catch { say(BROKEN); }
+    try { file = await unpack(png) || new File([png], 'image.png', { type: 'image/png' }); }
+    catch { return say(BROKEN); }
+    held = null;
+    // Cara は貼り付けを受け取らない。文章の欄が無い画面でも、画像のボタンを待つ
+    const to = !CARA && field();
+    if (to) give(to, file); else hold(file);
   }
-  if (CARA) {
+  {
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:12px;bottom:96px;z-index:2147483646;display:flex;gap:4px;pointer-events:none';
     let gone = false;
     const x = button('×', () => { gone = true; box.remove(); });
-    x.setAttribute('aria-label', '「ナゲルゾーPから貼る」を、読み直すまで隠す');
-    box.append(button('ナゲルゾーPから貼る', pull), x);
+    x.setAttribute('aria-label', '「画像を貼る」を、読み直すまで隠す');
+    box.append(button('画像を貼る', pull), x);
+    // 読むだけの画面が多いサイトでは、文章の欄があるときだけ出す
+    const wanted = () => here() && (!(direct() || /(^|\.)note\.com$/.test(location.hostname)) || !!field());
     // サイトが画面を描き終えてから置く。描き直しで消されたら、また置く
-    setInterval(() => { if (!gone && !box.isConnected && document.readyState === 'complete') document.documentElement.append(box); }, 1000);
+    setInterval(() => {
+      if (gone || document.readyState !== 'complete') return;
+      const want = wanted();
+      if (want !== box.isConnected) want ? document.documentElement.append(box) : box.remove();
+    }, 1000);
   }
 
   addEventListener('paste', async ev => {
@@ -222,9 +251,6 @@
       hand(target, [file], []);
       return say(`${file.name} を動くまま貼り付けた`);
     }
-    const it = file || files[0];
-    if (!hand(target, [it], file ? [] : strings)) return hold(it);
-    // 受け取ったと答えても、付いたかどうかまでは分からない
-    say(`${it.name} を貼り付けた。付いていなければ「ボタンから入れる」`, true, [['ボタンから入れる', () => hold(it)], ['閉じる', () => bar.remove()]]);
+    give(target, file || files[0], file ? [] : strings);
   }, true);
 })();
