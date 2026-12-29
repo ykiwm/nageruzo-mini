@@ -1,4 +1,4 @@
-import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, putTag, fetchTitle, translate, noteLogUrl, shareProblem, sizeOf, PACK_BYTES } from './lib.js';
+import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, isProgress, putTag, fetchTitle, translate, noteLogUrl, shareProblem, sizeOf, PACK_BYTES } from './lib.js';
 import { putMat, delMat, matsOf, sweepMats, thumb, toPng, toCarrier } from './mats.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
@@ -106,9 +106,10 @@ function notes(c){   // 入力のたびに変わる所だけを書き直す（�
   const showObs=!!obs&&(!S.set.note||isMyNote(c.url.trim(),S.set.note));
   $('#obsf').hidden=!showObs;
   if(showObs){
-    ob.href=obs;ob.classList.toggle('done',!!c.obs);ob.textContent=c.obs?'書いた（もう一度送る）':'noteの公開記事一覧(Obsidian)';
+    const skip=isProgress(c.ja,S.set.tags);   // 進捗報告は一覧に載せないので、赤で目立たせず緑にする（押せば書ける）
+    ob.href=obs;ob.classList.toggle('done',!!c.obs);ob.classList.toggle('need',!skip);ob.textContent=c.obs?'書いた（もう一度送る）':'noteの公開記事一覧(Obsidian)';
     const day=obs.match(/date=([\d-]+)/)[1].replace(/-/g,'/');
-    $('#obsw').textContent=c.pub?`公開日の ${day} の記事として書く。`:`公開日が届いていないので、今日の ${day} の記事として書く。`;
+    $('#obsw').textContent=skip?`進捗報告の記事なので、書かなくてよい。押せば ${day} の記事として書く。`:c.pub?`公開日の ${day} の記事として書く。`:`公開日が届いていないので、今日の ${day} の記事として書く。`;
   }
   const own=webUrl(c.mat),base=webUrl(S.set.mat),mg=$('#matgo');
   mg.hidden=!own&&!base;if(own||base)mg.href=own||base;
@@ -142,10 +143,10 @@ function main(){
       <div class="row"><button class="go" id="madd">画像・動画を足す</button>${byName?'<button id="mpho">写真の一覧から足す</button>':''}<button id="mshare" hidden>まとめて共有</button></div><p class="w" id="mw"></p></div>
     <div class="f"><label><span class="cap">素材のフォルダ<em>ドライブなどのリンク</em></span><input data-f="mat" id="t-mat" autocapitalize="off" placeholder="フォルダのリンクを貼る" value="${esc(c.mat)}"></label><div class="row"><a class="btn go" id="matgo" target="_blank" rel="noopener"></a></div><p class="w" id="matw"></p></div>
   </div><div class="box blue">
+    <div class="f" id="obsf" hidden><div class="row"><a class="btn go" id="obs" href="#"></a></div><p class="w" id="obsw"></p></div>
     <div class="f"><div class="two"><label><span class="cap">知らせてほしい日</span><input type="date" id="t-day" value="${c.at.slice(0,10)}"></label><label><span class="cap">時刻</span><input type="time" id="t-time" value="${c.at.slice(11)}"></label></div>
       <div class="row" id="times">${S.set.times.map(t=>`<button data-time="${t}">${t}</button>`).join('')}<button class="back" id="tedit">時刻を編集</button></div>
       <div class="row"><a class="btn go" id="cal" target="_blank" rel="noopener">カレンダーに入れる</a><button id="clr">日時を消す</button></div><p class="w bad" id="calw" hidden></p></div>
-    <div class="f" id="obsf" hidden><div class="row"><a class="btn go" id="obs" href="#"></a></div><p class="w" id="obsw"></p></div>
   </div></section><section aria-label="投稿先" id="main-sites" class="box yellow"><h2>投稿先</h2><p class="hint">上から順に開いて投稿する。一度開いたボタンは黒くなる。</p>
     <ul id="sites"></ul><button id="add">＋ 投稿先を足す</button></section></div>`;
   placed=false;tags(c);sites();mats();
@@ -399,11 +400,11 @@ function tagList(){
   <div class="gf"><input data-g="n" aria-label="${i+1}番目のボタンの名前" placeholder="ボタンの名前（空でもよい）" value="${esc(x.n)}"><textarea data-g="t" rows="1" autocapitalize="off" aria-label="${i+1}番目の入れる文章" placeholder="#タグ #タグ">${esc(x.t)}</textarea></div>
   <button data-a="del" aria-label="${i+1}番目を消す">消す</button></li>`).join('');
 }
-function setTags(a){S.set.tags=a;save();tagList();if(cur())tags(cur())}
+function setTags(a){S.set.tags=a;save();tagList();if(cur()){tags(cur());notes(cur())}}
 function openTags(){S.set.tags=cleanTags(S.set.tags);if(!S.set.tags.length)S.set.tags=[{n:'',t:''}];tagList();$('#dtag').showModal()}
 $('#gopen').onclick=openTags;
 $('#gadd').onclick=()=>{setTags([...S.set.tags,{n:'',t:''}]);$('#glist li:last-child textarea').focus()};
-$('#glist').oninput=e=>{S.set.tags[e.target.closest('li').dataset.i][e.target.dataset.g]=e.target.value;save();if(cur())tags(cur())};
+$('#glist').oninput=e=>{S.set.tags[e.target.closest('li').dataset.i][e.target.dataset.g]=e.target.value;save();if(cur()){tags(cur());notes(cur())}};
 $('#glist').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
   const i=+b.closest('li').dataset.i,a=[...S.set.tags];

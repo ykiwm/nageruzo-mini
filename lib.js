@@ -167,6 +167,8 @@ export function hasTag(text, tag) {
   }
   return false;
 }
+/** 進捗報告の文章か。名前か中身に「進捗」とあるタグのボタン（tags）の文章が、入っているかで見分ける */
+export const isProgress = (text, tags) => cleanTags(tags).some(x => /進捗/.test(x.n + x.t) && hasTag(text, x.t));
 /** 文章の start～end にタグを差し込む。前後の文字とくっつくとタグにならないので、間を1つ空ける */
 export function putTag(text, tag, start = text.length, end = start) {
   const a = text.slice(0, start), b = text.slice(end);
