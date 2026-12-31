@@ -61,6 +61,11 @@ h2{font-size:18px;margin:0 0 2px}
 .mv button:disabled{opacity:.3;cursor:default}
 .l1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .l1 strong{flex:1 1 84px;font-size:17px;overflow-wrap:anywhere}
+.ck{flex:1 1 128px;display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.ck input{width:24px;height:24px;min-height:24px;margin:0;flex:none;accent-color:#2e8b57}
+.bulk{margin:0 0 10px}
+.bulk .go{flex:1 1 220px;min-height:52px;font-size:17px}
+.go.off{opacity:.6}
 .lang{padding:6px 10px;font-size:14px}
 .l2{display:flex;gap:8px;margin-top:6px}
 .l2 input{font-size:16px}
@@ -127,3 +132,12 @@ nav button{padding:8px 12px}
 @media(max-width:640px){.box{padding:10px}nav{grid-template-columns:minmax(0,1fr)}.new,.foot{grid-column:1;grid-row:auto}.foot button{flex:1}}
 main{padding:16px 16px 90px}
 }
+/* 中継ページ（open.html） */
+.relay main{margin:0 auto}
+.relay h1{margin:0 0 12px;overflow-wrap:anywhere}
+.relay #more{margin:0 0 14px}
+.relay #more .go{min-height:52px;font-size:17px;flex:1 1 220px}
+.relay #sites li{display:block}
+.relay textarea{min-height:76px;max-height:180px}
+.relay .box+.box{margin-top:0}
+.relay textarea[rows="1"]{min-height:44px;resize:none}

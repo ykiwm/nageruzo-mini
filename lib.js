@@ -74,6 +74,20 @@ export function openUrl(u, text, firefox) {
 }
 
 /**
+ * まとめて開くときに、中継ページ（open.html）へ渡す荷物。URLの # の後ろに入れるので、サーバーへは送られない。
+ *   { id 押すたびに変わる印, n カードの名前, t:{ja,en} 使う言語の文章, s:[{ n サイト名, u 投稿画面のURL, l 言語 }] }
+ */
+export const packOpen = o => encodeURIComponent(JSON.stringify(o));
+/** 荷物を読む。壊れていれば null。https でない行き先は捨てる */
+export function readOpen(hash) {
+  try {
+    const o = JSON.parse(decodeURIComponent(String(hash).replace(/^#/, ''))), str = v => (typeof v === 'string' ? v : '');
+    const s = o.s.map(x => ({ n: str(x.n), u: siteUrl(x.u), l: x.l === 'en' ? 'en' : 'ja' })).filter(x => x.u).slice(0, 30);
+    return s.length && str(o.id) ? { id: o.id, n: str(o.n), t: { ja: str(o.t?.ja), en: str(o.t?.en) }, s } : null;
+  } catch { return null; }
+}
+
+/**
  * Android で開いているか。大きめのタブレットの Chrome は、初めから「PC版サイト」の表示になっていて
  * 「Linux のパソコン」と名乗る。そのため、指で触れる Linux も Android とみなす。
  */

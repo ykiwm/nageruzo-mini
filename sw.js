@@ -1,6 +1,6 @@
 // ネットが無くても開けるように、ページの部品を端末に控えておく係
-const CACHE = 'nageruzo-mini-14';   // index.html を変えたら数字を上げる
-const FILES = ['./', 'style.css', 'app.js', 'lib.js', 'mats.js', 'manifest.webmanifest', 'icon-192.png'];
+const CACHE = 'nageruzo-mini-15';   // index.html を変えたら数字を上げる
+const FILES = ['./', 'style.css', 'app.js', 'lib.js', 'mats.js', 'open.html', 'open.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
@@ -45,6 +45,8 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const page = request.mode === 'navigate';
+    // 初めの画面だけを './' にしまう。中継ページやスクリプトを開いたときに、初めの画面の控えを上書きしない
+    const key = !page ? request : /\/(index\.html)?$/.test(url.pathname) ? './' : url.pathname;
     // 共有で届いた題名やURLは、置き場所のサーバーへ送らず控えから開く
     if (page && url.search) {
       const hit = await cache.match('./');
@@ -52,10 +54,10 @@ self.addEventListener('fetch', e => {
     }
     try {
       const res = await fetch(page ? url.href : request, { cache: 'no-cache' });
-      if (res.ok && !url.search) await cache.put(page ? './' : request, res.clone());
+      if (res.ok && !url.search) await cache.put(key, res.clone());
       return res;
     } catch (err) {
-      const hit = await cache.match(page ? './' : request);
+      const hit = await cache.match(key);
       if (hit) return hit;
       throw err;
     }

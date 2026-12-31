@@ -1,4 +1,4 @@
-import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, isProgress, putTag, fetchTitle, translate, noteLogUrl, shareProblem, sizeOf, PACK_BYTES } from './lib.js';
+import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, packOpen, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, isProgress, putTag, fetchTitle, translate, noteLogUrl, shareProblem, sizeOf, PACK_BYTES } from './lib.js';
 import { putMat, delMat, matsOf, sweepMats, thumb, toPng, toCarrier } from './mats.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
@@ -8,7 +8,7 @@ const p2=n=>String(n).padStart(2,'0');
 const local=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
 const card=o=>({id:uid(),name:'',ja:'',en:'',url:'',at:'',mat:'',sites:[],...o});
 
-// 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定, sites:[投稿先のサイト], ver:初めの値に合わせ済みの版 }
+// 保存の形：{ cards:[カード], cur:開いているカードのid, set:設定, sites:[投稿先のサイト], ver:初めの値に合わせ済みの版, pick:{サイトの印:まとめて開くか} }
 const SET={mat:'',gk:'',note:'',times:['12:00'],time:'12:00',tags:[]};   // times 時刻のボタン  time 自動で入る時刻  tags タグのボタン
 function load(){
   let raw=null;
@@ -21,7 +21,7 @@ let S=load();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{toast('端末に保存できなかった。空き容量を確かめてほしい')}};
 
 // カードの中の投稿先は印（k）だけを持ち、名前やURLは一覧から引く。一覧を直せば、どのカードにも効く
-const site=d=>({id:uid(),k:d.k,l:d.l,memo:'',done:false});
+const site=d=>({id:uid(),k:d.k,l:d.l,memo:'',done:false,...(S.pick?.[d.k]===false&&{on:false})});
 const def=s=>S.sites.find(d=>d.k===s.k)||{k:s.k,n:'消えたサイト',u:'',l:'ja',b:''};
 const shown=()=>S.sites.filter(d=>!d.off);
 const ANN=()=>shown().filter(d=>d.a).map(site);
@@ -29,6 +29,14 @@ const WORK=()=>shown().filter(d=>d.w).map(site);
 const cur=()=>S.cards.find(c=>c.id===S.cur)||S.cards[0];
 
 const nameOf=s=>def(s).n;
+// まとめて開く相手に選んでいるか。開いた物は選ばれていない側へ移る。on は選び方を変えた物だけが持つ
+const on=s=>!!def(s).u&&(s.on??!s.done);
+const setOn=(s,v)=>{s.on=v;if(!s.done)S.pick={...S.pick,[s.k]:v}};   // 選び方は、次に作るカードにも引き継ぐ
+const opened=s=>{s.done=true;delete s.on};
+const problem=(c,s)=>{   // 開く前に直したい所。無ければ空
+  const n=count(text(c,s)),max=limitOf(def(s).u);
+  return !(s.l==='en'?c.en:c.ja).trim()?`${s.l==='en'?'英語':'日本語'}の文章がまだ空`:max&&n>max?`${max}字を${n-max}字超えている`:'';
+};
 const count=t=>window.Intl&&Intl.Segmenter?[...new Intl.Segmenter('ja').segment(t)].length:[...t].length;
 const text=(c,s)=>[(s.l==='en'?c.en:c.ja).trim(),c.url.trim()].filter(Boolean).join('\n\n');
 const ANDROID=isAndroid(navigator.userAgent,navigator.maxTouchPoints);   // アプリの宛名が効くのは Android だけ
@@ -94,13 +102,15 @@ function notes(c){   // 入力のたびに変わる所だけを書き直す（�
     const d=def(s),fill=fills(d.u),go=li.querySelector('a');go.href=href(c,s);go.textContent=s.done?'開いた':fill?'開く':'コピーして開く';
     if(inFirefox(d))go.removeAttribute('target');else go.target='_blank';   // 宛名つきのリンクで空のタブを残さない
     li.classList.toggle('ok',s.done);
-    const w=li.querySelector('.w'),n=count(text(c,s)),max=limitOf(d.u);
-    let m='',bad=true;
-    if(!(s.l==='en'?c.en:c.ja).trim())m=`${s.l==='en'?'英語':'日本語'}の文章がまだ空`;
-    else if(max&&n>max)m=`${max}字を${n-max}字超えている`;
-    else{bad=false;m=fill?`文章が入った投稿画面を開く（${n}${max?'/'+max:''}字）`:'文章をコピーして開く。投稿画面で貼り付ける'}
-    w.textContent=m+(inFirefox(d)&&!bad?'・Firefoxで開く':'');w.classList.toggle('bad',bad);
+    const ck=li.querySelector('[data-a=on]');ck.checked=on(s);ck.disabled=!d.u;
+    const w=li.querySelector('.w'),bad=problem(c,s),max=limitOf(d.u);
+    w.textContent=bad||(fill?`文章が入った投稿画面を開く（${count(text(c,s))}${max?'/'+max:''}字）`:'文章をコピーして開く。投稿画面で貼り付ける')+(inFirefox(d)?'・Firefoxで開く':'');
+    w.classList.toggle('bad',!!bad);
   }
+  const sel=c.sites.filter(on),ng=sel.filter(s=>problem(c,s)),all=$('#openall'),aw=$('#allw');
+  all.textContent=sel.length?`選んだ${sel.length}件を${ANDROID?'Firefoxで':'まとめて'}開く`:'開くサイトを選ぶ';all.classList.toggle('off',!sel.length);
+  $('#pickall').textContent=c.sites.filter(s=>def(s).u).every(on)?'すべて外す':'すべて選ぶ';$('#pickall').hidden=!c.sites.length;
+  aw.hidden=!ng.length;aw.textContent='まだ直す所がある：'+ng.map(s=>`${nameOf(s)}（${problem(c,s)}）`).join('、');
   // noteの記事なら、Obsidian の記事一覧へ書くボタン（noteの公開記事一覧）を出す（noteのユーザー名を入れていれば、自分の記事だけ）
   const today=local(new Date()).slice(0,10),obs=noteLogUrl(c,today),ob=$('#obs');
   const showObs=!!obs&&(!S.set.note||isMyNote(c.url.trim(),S.set.note));
@@ -123,7 +133,7 @@ function notes(c){   // 入力のたびに変わる所だけを書き直す（�
 function row(s,i,n){
   return `<li data-s="${s.id}" class="${s.done?'ok':''}">
   <div class="mv"><button data-a="up" aria-label="${esc(nameOf(s))}を上へ" ${i?'':'disabled'}>▲</button><button data-a="down" aria-label="${esc(nameOf(s))}を下へ" ${i<n-1?'':'disabled'}>▼</button></div>
-  <div><div class="l1"><strong>${esc(nameOf(s))}</strong>
+  <div><div class="l1"><label class="ck"><input type="checkbox" data-a="on" aria-label="${esc(nameOf(s))}をまとめて開く"><strong>${esc(nameOf(s))}</strong></label>
     <button class="lang" data-a="lang" aria-label="使う文章を切り替える。今は${s.l==='en'?'英語':'日本語'}">${s.l==='en'?'英語':'日本語'}</button>
     <a class="btn go" data-a="open" target="_blank" rel="noopener" href="#"></a></div>
   <p class="w"></p>
@@ -147,7 +157,8 @@ function main(){
     <div class="f"><div class="two"><label><span class="cap">知らせてほしい日</span><input type="date" id="t-day" value="${c.at.slice(0,10)}"></label><label><span class="cap">時刻</span><input type="time" id="t-time" value="${c.at.slice(11)}"></label></div>
       <div class="row" id="times">${S.set.times.map(t=>`<button data-time="${t}">${t}</button>`).join('')}<button class="back" id="tedit">時刻を編集</button></div>
       <div class="row"><a class="btn go" id="cal" target="_blank" rel="noopener">カレンダーに入れる</a><button id="clr">日時を消す</button></div><p class="w bad" id="calw" hidden></p></div>
-  </div></section><section aria-label="投稿先" id="main-sites" class="box yellow"><h2>投稿先</h2><p class="hint">上から順に開いて投稿する。一度開いたボタンは黒くなる。</p>
+  </div></section><section aria-label="投稿先" id="main-sites" class="box yellow"><h2>投稿先</h2><p class="hint">チェックを付けた所をまとめて開く。右のボタンなら1つだけ開く。一度開いたボタンは黒くなり、チェックが外れる。</p>
+    <div class="row bulk"><a class="btn go" id="openall" href="#" ${ANDROID?'':'target="_blank" rel="noopener"'}></a><button id="pickall"></button></div><p class="w bad" id="allw" hidden></p>
     <ul id="sites"></ul><button id="add">＋ 投稿先を足す</button></section></div>`;
   placed=false;tags(c);sites();mats();
 }
@@ -175,6 +186,7 @@ function addTag(c,tag){
 function setAt(c,at){c.at=at;$('#t-day').value=at.slice(0,10);$('#t-time').value=at.slice(11);notes(c);list();save()}
 M.addEventListener('change',e=>{
   const c=cur(),v=e.target.value;
+  if(e.target.dataset.a==='on'){setOn(c.sites.find(s=>s.id===e.target.closest('li').dataset.s),e.target.checked);notes(c);save()}
   if(e.target.id==='t-day')setAt(c,v&&`${v}T${c.at.slice(11)||S.set.time}`);
   if(e.target.id==='t-time')v?pickTime(c,v):setAt(c,c.at);
 });
@@ -200,19 +212,34 @@ M.addEventListener('click',e=>{
   if(b.id==='cal'){c.cal=c.at;notes(c);save();return}
   if(b.id==='obs'){c.obs=true;notes(c);save();toast('Obsidianを開く。もう載っている記事なら、書き足さずに知らせる');return}
   if(b.id==='tr')return doTranslate(c,b);
+  if(b.id==='openall')return openAll(c,b,e);
+  if(b.id==='pickall'){const a=c.sites.filter(s=>def(s).u),v=!a.every(on);a.forEach(s=>setOn(s,v));notes(c);save();return}
   if(b.id==='add')return openAdd();
   if(b.id==='rm'){const i=S.cards.indexOf(c);S.cards.splice(i,1);S.cur=S.cards[0]?.id;main();toast('カードを削除した','元に戻す',()=>{S.cards.splice(i,0,c);S.cur=c.id;main()});return}
   const li=b.closest('li');if(!li)return;
   const i=c.sites.findIndex(s=>s.id===li.dataset.s),s=c.sites[i];
-  if(d.a==='open'){const fill=fills(def(s).u);s.done=true;notes(c);list();save();
+  if(d.a==='open'){const fill=fills(def(s).u);opened(s);notes(c);list();save();
     if(fill&&clip===c.id)return toast(`${nameOf(s)}の投稿画面を開く。コピーした画像を貼り付ける`);   // 文章はURLで届くので、画像を消さない
     copy(text(c,s)).then(ok=>toast(fill?`${nameOf(s)}の投稿画面を開く`:ok?`文章をコピーした。${nameOf(s)}で貼り付ける`:'コピーできなかった。文章の上の「コピー」を使ってほしい'))}
-  if(d.a==='undo'){s.done=false;notes(c);list();save();li.querySelector('a').focus()}
+  if(d.a==='undo'){s.done=false;delete s.on;notes(c);list();save();li.querySelector('a').focus()}
   if(d.a==='up'||d.a==='down'){const j=i+(d.a==='up'?-1:1);[c.sites[i],c.sites[j]]=[c.sites[j],c.sites[i]];sites();
     const q=$(`li[data-s="${s.id}"]`),k=q.querySelector(`[data-a=${d.a}]`);(k.disabled?q.querySelector('.mv button:not(:disabled)'):k)?.focus()}
   if(d.a==='lang'){s.l=s.l==='en'?'ja':'en';sites();$(`li[data-s="${s.id}"] .lang`).focus()}
   if(d.a==='del'){c.sites.splice(i,1);sites();toast(`${nameOf(s)}を外した`,'元に戻す',()=>{c.sites.splice(i,0,s);S.cur=c.id;main()})}
 });
+
+// 選んだ投稿先をまとめて開く。Chrome からは一度に1枚しか Firefox へ渡せないので、中継ページ（open.html）を1枚だけ開き、残りはそこで開く
+function openAll(c,a,e){
+  const sel=c.sites.filter(on);
+  if(!sel.length){e.preventDefault();return toast('開くサイトに、チェックを付けてほしい')}
+  const t={};for(const s of sel)t[s.l]=text(c,s);
+  const o={id:uid()+uid(),n:c.name.trim(),t,s:sel.map(s=>({n:nameOf(s),u:def(s).u,l:s.l}))};
+  a.href=openUrl(new URL('open.html',location.href).href+'#'+packOpen(o),'',ANDROID);   // 押した後で、このリンクが開く
+  const paste=sel.find(s=>!fills(def(s).u));
+  if(paste&&clip!==c.id)copy(text(c,paste));   // 画像をコピーしてあれば、消さずに持って行く。文章は中継ページでもコピーできる
+  sel.forEach(opened);notes(c);list();save();
+  toast(`${sel.length}件をまとめて開く`);
+}
 
 // 素材置き場。held は今のカードの分で、画面に出ている物と同じ
 let held=[],urls=[],picking=null;
@@ -320,7 +347,7 @@ function openAdd(){
   $('#pick').innerHTML=left.map(d=>`<button data-k="${esc(d.k)}">${esc(d.n)}</button>`).join('')||'<span class="hint">一覧のサイトはすべて入っている。</span>';
   $('#dadd').showModal();
 }
-$('#pick').onclick=e=>{const k=e.target.dataset.k;if(k){cur().sites.push(site(def({k})));$('#dadd').close();sites()}};
+$('#pick').onclick=e=>{const k=e.target.dataset.k;if(k){cur().sites.push({...site(def({k})),on:true});$('#dadd').close();sites()}};
 $('#addnew').onclick=()=>{$('#dadd').close();editSite(null,cur())};
 
 // 投稿先のサイトの一覧と、その編集
@@ -413,8 +440,7 @@ $('#glist').onclick=e=>{
   const li=$(`#glist li[data-i="${j}"]`);(li.querySelector(`[data-a=${b.dataset.a}]:not(:disabled)`)||li.querySelector('.mv button:not(:disabled)'))?.focus();
 };
 
-if(ANDROID)$('#pscript').href=openUrl($('#pscript').href,'',true);   // 入れる先は Firefox なので、Firefox で開く
-if(ANDROID)$('#pscript').removeAttribute('target');
+if(ANDROID)for(const a of [$('#pscript'),$('#oscript')]){a.href=openUrl(a.href,'',true);a.removeAttribute('target')}   // 入れる先は Firefox なので、Firefox で開く
 function openSet(){const s=S.set;$('#nu').value=s.note;$('#mf').value=s.mat;$('#gk').value=s.gk;$('#serr').hidden=true;$('#dset').showModal()}
 $('#setb').onclick=openSet;
 $('#saveset').onclick=()=>{

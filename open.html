@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>投稿先をまとめて開く</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Tampermonkey のスクリプトを止めないよう、スクリプトの決まりは付けない。届いた文字は open.js が文字としてだけ置く -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f5c40">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="relay">
+<main>
+  <h1 id="name">投稿先をまとめて開く</h1>
+  <p class="alert" id="state" role="status">荷物を確かめている…</p>
+  <div class="row" id="more" hidden><button class="go" id="rest"></button></div>
+  <p id="noscript" class="hint" hidden>まとめて開くには、Tampermonkey を入れた上で <a href="open.user.js">スクリプトを入れる</a>。入れた後で、このページを読み直す。</p>
+  <div class="cols" id="body" hidden>
+    <section class="box red" aria-labelledby="ht"><h2 id="ht">貼り付ける文章</h2>
+      <p class="hint">コピーした文章は、Gboard のクリップボードにも残る。</p><div id="texts"></div></section>
+    <section class="box yellow" aria-labelledby="hs"><h2 id="hs">投稿先</h2>
+      <p class="hint">開いた画面へは、Firefox のタブの一覧から移る。</p><ul id="sites"></ul></section>
+  </div>
+</main>
+<script type="module" src="open.js"></script>
+</body>
+</html>
