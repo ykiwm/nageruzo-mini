@@ -1,5 +1,5 @@
 import { DEFAULT_SITES, VER, migrate, upgrade, siteUrl, fills, limitOf, openUrl, packOpen, isAndroid, webUrl, parseShare, noteUser, isMyNote, announceAt, cleanTimes, cleanTags, hasTag, isProgress, putTag, fetchTitle, translate, noteLogUrl, shareProblem, sizeOf, PACK_BYTES } from './lib.js';
-import { putMat, delMat, matsOf, sweepMats, thumb, toPng, toCarrier } from './mats.js';
+import { putMat, delMat, matsOf, sweepMats, thumb, toPng, toCarrier, toBundle } from './mats.js';
 
 const $=s=>document.querySelector(s), KEY='nageruzo-mini-1';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -69,7 +69,8 @@ function toast(m,label,fn){
   t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,label?8000:4500);
 }
 // 画面が切り替わる前に済ませたいので、まずその場で終わるやり方でコピーする
-let clip=null;   // 最後にコピーしたのが画像なら、そのカードのid
+let clip=null;   // 最後にコピーしたのが画像なら { id カードのid, n 枚数 }
+let packing=false;   // 画像をコピーする用意をしている間
 function copy(v){
   clip=null;
   const a=document.createElement('textarea'),back=document.activeElement;
@@ -150,7 +151,7 @@ function main(){
     ${ta('ja','日本語')}${ta('en','英語')}
     <div class="f"><label><span class="cap">共有するURL<em>文章の最後に付く</em></span><input data-f="url" id="t-url" inputmode="url" autocapitalize="off" placeholder="https://" value="${esc(c.url)}"></label></div>
     <div class="f"><div class="cap">素材置き場<em>この端末の中に写しをしまう</em></div><ul id="mats"></ul>
-      <div class="row"><button class="go" id="madd">画像・動画を足す</button>${byName?'<button id="mpho">写真の一覧から足す</button>':''}<button id="mshare" hidden>まとめて共有</button></div><p class="w" id="mw"></p></div>
+      <div class="row"><button class="go" id="madd">画像・動画を足す</button>${byName?'<button id="mpho">写真の一覧から足す</button>':''}<button id="mpack" class="go" hidden></button><button id="mshare" hidden>まとめて共有</button></div><p class="w" id="mw"></p></div>
     <div class="f"><label><span class="cap">素材のフォルダ<em>ドライブなどのリンク</em></span><input data-f="mat" id="t-mat" autocapitalize="off" placeholder="フォルダのリンクを貼る" value="${esc(c.mat)}"></label><div class="row"><a class="btn go" id="matgo" target="_blank" rel="noopener"></a></div><p class="w" id="matw"></p></div>
   </div><div class="box blue">
     <div class="f" id="obsf" hidden><div class="row"><a class="btn go" id="obs" href="#"></a></div><p class="w" id="obsw"></p></div>
@@ -186,6 +187,10 @@ function addTag(c,tag){
 function setAt(c,at){c.at=at;$('#t-day').value=at.slice(0,10);$('#t-time').value=at.slice(11);notes(c);list();save()}
 M.addEventListener('change',e=>{
   const c=cur(),v=e.target.value;
+  if(e.target.dataset.m==='pack'){   // 外して付け直した物は最後へ回るので、順番もこれで変えられる
+    const id=e.target.closest('li').dataset.m,a=packOf(c).map(m=>m.id).filter(x=>x!==id);
+    c.pack=e.target.checked?[...a,id]:a;packUi(c);save();
+  }
   if(e.target.dataset.a==='on'){setOn(c.sites.find(s=>s.id===e.target.closest('li').dataset.s),e.target.checked);notes(c);save()}
   if(e.target.id==='t-day')setAt(c,v&&`${v}T${c.at.slice(11)||S.set.time}`);
   if(e.target.id==='t-time')v?pickTime(c,v):setAt(c,c.at);
@@ -204,6 +209,7 @@ M.addEventListener('click',e=>{
   if(d.tag)return addTag(c,d.tag);
   if(b.id==='madd')return byName?pickFiles(c.id):pickPhotos(c.id);
   if(b.id==='mpho')return pickPhotos(c.id);
+  if(b.id==='mpack')return packMats(c);
   if(b.id==='mshare')return shareMats(c,held);
   if(d.m){const m=held.find(x=>x.id===b.closest('li').dataset.m);return m&&({move:moveMat,copy:copyMat,share:(c,m)=>shareMats(c,[m]),del:dropMat})[d.m](c,m)}
   if(b.id==='gedit')return openTags();
@@ -219,7 +225,7 @@ M.addEventListener('click',e=>{
   const li=b.closest('li');if(!li)return;
   const i=c.sites.findIndex(s=>s.id===li.dataset.s),s=c.sites[i];
   if(d.a==='open'){const fill=fills(def(s).u);opened(s);notes(c);list();save();
-    if(fill&&clip===c.id)return toast(`${nameOf(s)}の投稿画面を開く。コピーした画像を貼り付ける`);   // 文章はURLで届くので、画像を消さない
+    if(fill&&clip?.id===c.id)return toast(`${nameOf(s)}の投稿画面を開く。コピーした画像を貼り付ける`);   // 文章はURLで届くので、画像を消さない
     copy(text(c,s)).then(ok=>toast(fill?`${nameOf(s)}の投稿画面を開く`:ok?`文章をコピーした。${nameOf(s)}で貼り付ける`:'コピーできなかった。文章の上の「コピー」を使ってほしい'))}
   if(d.a==='undo'){s.done=false;delete s.on;notes(c);list();save();li.querySelector('a').focus()}
   if(d.a==='up'||d.a==='down'){const j=i+(d.a==='up'?-1:1);[c.sites[i],c.sites[j]]=[c.sites[j],c.sites[i]];sites();
@@ -232,11 +238,12 @@ M.addEventListener('click',e=>{
 function openAll(c,a,e){
   const sel=c.sites.filter(on);
   if(!sel.length){e.preventDefault();return toast('開くサイトに、チェックを付けてほしい')}
+  if(packing){e.preventDefault();return toast('画像のコピーを用意している。終わったら、もう一度押してほしい')}
   const t={};for(const s of sel)t[s.l]=text(c,s);
-  const o={id:uid()+uid(),n:c.name.trim(),t,s:sel.map(s=>({n:nameOf(s),u:def(s).u,l:s.l}))};
+  const o={id:uid()+uid(),n:c.name.trim(),p:clip?.id===c.id?clip.n:0,t,s:sel.map(s=>({n:nameOf(s),u:def(s).u,l:s.l}))};
   a.href=openUrl(new URL('open.html',location.href).href+'#'+packOpen(o),'',ANDROID);   // 押した後で、このリンクが開く
   const paste=sel.find(s=>!fills(def(s).u));
-  if(paste&&clip!==c.id)copy(text(c,paste));   // 画像をコピーしてあれば、消さずに持って行く。文章は中継ページでもコピーできる
+  if(paste&&clip?.id!==c.id)copy(text(c,paste));   // 画像をコピーしてあれば、消さずに持って行く。文章は中継ページでもコピーできる
   sel.forEach(opened);notes(c);list();save();
   toast(`${sel.length}件をまとめて開く`);
 }
@@ -255,6 +262,16 @@ async function pickFiles(id){
   catch(e){if(e.name!=='AbortError')toast('ファイルの画面を開けなかった','写真の一覧から足す',()=>pickPhotos(id));return}
   addFiles(id,await Promise.all(hs.map(h=>h.getFile().catch(()=>null))));   // 読めなかった物は null のまま渡し、しまえなかった数に入れる
 }
+// まとめてコピーする素材を、入る順に並べた物。選び直していないカード（pack が無い）では、足した順の全部
+const packOf=c=>c.pack?c.pack.map(id=>held.find(m=>m.id===id)).filter(Boolean):held;
+function packUi(c){
+  const a=packOf(c),b=$('#mpack');
+  b.hidden=held.length<2;b.disabled=!a.length||packing;b.textContent=packing?'用意している…':`選んだ${a.length}個をまとめてコピー`;
+  for(const m of held){
+    const i=a.indexOf(m),l=$(`#mats li[data-m="${m.id}"] .ck`);if(!l)continue;
+    l.hidden=held.length<2;l.querySelector('input').checked=i>=0;l.querySelector('span').textContent=i>=0?`${i+1}番目`:'入れない';
+  }
+}
 const isPic=m=>m.blob.type.startsWith('image/');
 const moves=m=>m.blob.type==='image/gif'||m.blob.type.startsWith('video/');
 async function mats(){
@@ -264,11 +281,11 @@ async function mats(){
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];held=a;
   $('#mats').innerHTML=a.map(m=>{
     const u=URL.createObjectURL(m.th||m.blob),n=esc(m.name);urls.push(u);
-    return `<li data-m="${m.id}">${isPic(m)?`<img src="${u}" alt="${n}">`:`<video src="${u}#t=0.1" preload="metadata" muted playsinline controls aria-label="${n}"></video>`}
+    return `<li data-m="${m.id}"><label class="ck" hidden><input type="checkbox" data-m="pack" aria-label="${n}をまとめてコピーに入れる"><span></span></label>${isPic(m)?`<img src="${u}" alt="${n}">`:`<video src="${u}#t=0.1" preload="metadata" muted playsinline controls aria-label="${n}"></video>`}
     <p><span>${n}</span>${sizeOf(m.blob.size)}${m.blob.type==='image/gif'?'・GIF':''}</p>
     ${moves(m)?`<button class="go" data-m="move" aria-label="${n}を動くままコピー">動くままコピー</button>`:''}${isPic(m)?`<button class="${moves(m)?'':'go'}" data-m="copy" aria-label="${n}を${moves(m)?'止まった絵で':''}コピー">${moves(m)?'止め絵':'コピー'}</button>`:''}<button data-m="share" aria-label="${n}を共有">共有</button><button data-m="del" aria-label="${n}を置き場から消す">消す</button></li>`}).join('');
-  $('#mshare').hidden=a.length<2;
-  $('#mw').textContent=a.length?'画像は「コピー」してから投稿先を開き、投稿画面で貼り付ける。文章もコピーして開くサイトでは、文章を貼った後に戻って画像をコピーする。'+(a.some(moves)?'「動くままコピー」は、スクリプトを入れたFirefoxで使う（入れ方は「設定」）。スクリプトの無い所で貼ると、砂嵐のような画像になる。':''):'足した画像は、投稿画面へ貼り付けたり、アプリへ共有したりできる。';
+  $('#mshare').hidden=a.length<2;packUi(cur());
+  $('#mw').textContent=a.length?'画像をコピーしてから投稿先をまとめて開き、開いたサイトで「画像を貼る」を押す。'+(a.length>1?'「まとめてコピー」は番号の順に入る。チェックを外して付け直すと、最後に回る。':'')+(a.length>1||a.some(moves)?'「まとめてコピー」と「動くままコピー」は、スクリプトを入れたFirefoxで使う（入れ方は「設定」）。スクリプトの無い所で貼ると、砂嵐のような画像になる。':''):'足した画像は、投稿画面へ貼り付けたり、アプリへ共有したりできる。';
 }
 picker.onchange=()=>addFiles(picking,[...picker.files]);
 /** ファイルをカードにしまう。しまえた物の番号を返す */
@@ -277,11 +294,11 @@ async function addFiles(card,files){
   if(b){b.disabled=true;b.textContent='しまっている…'}
   let ng=0,full=false,at=Date.now();
   for(const [i,f] of files.entries()){   // 1つがだめでも、ほかは残るように1つずつしまう
-    try{await putMat({id:uid(),card,at:at++,name:f.name,blob:f,th:await thumb(f)});done.push(i)}
+    try{const id=uid();await putMat({id,card,at:at++,name:f.name,blob:f,th:await thumb(f)});done.push(i);S.cards.find(c=>c.id===card)?.pack?.push(id)}
     catch(e){ng++;full||=e?.name==='QuotaExceededError'}
   }
   if($('#madd')){$('#madd').disabled=false;$('#madd').textContent='画像・動画を足す'}
-  await mats();
+  save();await mats();
   toast(!ng?`素材を${files.length}個しまった`:`${files.length}個のうち${ng}個をしまえなかった。${full?'端末の空き容量を確かめてほしい':'端末の中にある画像か確かめてほしい'}`);
   return done;
 }
@@ -291,11 +308,20 @@ function moveMat(c,m){
   if(m.blob.size>2e6)toast('コピーの用意をしている…');
   return copyPng(c,toCarrier(m.blob,m.name),'動くままコピーした。Firefoxの投稿画面で貼り付ける');
 }
-function copyPng(c,png,done){
+function packMats(c){
+  const a=packOf(c);
+  if(a.length<2)return a[0]&&(moves(a[0])?moveMat:copyMat)(c,a[0]);
+  toast('まとめてコピーする用意をしている…');
+  return copyPng(c,toBundle(a),`${a.length}個をまとめてコピーした。Firefoxの投稿画面で「画像を貼る」を押す`,a.length);
+}
+function copyPng(c,png,done,n=1){
   // PNGに直し終わるのを待ってから頼むと断られるので、「後で渡す」約束の形で先に頼む
+  let why='';png.catch?.(e=>why=e.tell||'');
+  const end=()=>{packing=false;if($('#mpack'))packUi(cur())};
+  packing=true;if($('#mpack'))packUi(c);
   let p;try{p=navigator.clipboard.write([new ClipboardItem({'image/png':png})])}catch(e){p=Promise.reject(e)}
-  return p.then(()=>{clip=c.id;toast(done)},
-    ()=>toast('画像をコピーできなかった。「共有」を使うか、投稿画面で選んでほしい'));
+  return p.then(()=>{end();clip={id:c.id,n};toast(done)},
+    ()=>{end();toast(why||'画像をコピーできなかった。「共有」を使うか、投稿画面で選んでほしい')});
 }
 async function shareMats(c,a){
   const files=a.map(m=>new File([m.blob],m.name,{type:m.blob.type})),no=shareProblem(files);

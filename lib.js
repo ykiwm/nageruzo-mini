@@ -77,7 +77,8 @@ export function openUrl(u, text, firefox) {
 
 /**
  * まとめて開くときに、中継ページ（open.html）へ渡す荷物。URLの # の後ろに入れるので、サーバーへは送られない。
- *   { id 押すたびに変わる印, n カードの名前, t:{ja,en} 使う言語の文章, s:[{ n サイト名, u 投稿画面のURL, l 言語 }] }
+ *   p はコピーしてある画像の数
+ *   { id 押すたびに変わる印, p, n カードの名前, t:{ja,en} 使う言語の文章, s:[{ n サイト名, u 投稿画面のURL, l 言語 }] }
  */
 export const packOpen = o => encodeURIComponent(JSON.stringify(o));
 /** 荷物を読む。壊れていれば null。https でない行き先は捨てる */
@@ -85,7 +86,7 @@ export function readOpen(hash) {
   try {
     const o = JSON.parse(decodeURIComponent(String(hash).replace(/^#/, ''))), str = v => (typeof v === 'string' ? v : '');
     const s = o.s.map(x => ({ n: str(x.n), u: siteUrl(x.u), l: x.l === 'en' ? 'en' : 'ja' })).filter(x => x.u).slice(0, 30);
-    return s.length && str(o.id) ? { id: o.id, n: str(o.n), t: { ja: str(o.t?.ja), en: str(o.t?.en) }, s } : null;
+    return s.length && str(o.id) ? { id: o.id, n: str(o.n), p: Math.max(0, Math.trunc(o.p)) || 0, t: { ja: str(o.t?.ja), en: str(o.t?.en) }, s } : null;
   } catch { return null; }
 }
 
@@ -239,11 +240,18 @@ export function shareProblem(files) {
 /** ファイルの大きさの見せ方 */
 export const sizeOf = n => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`);
 
-/** 「動くままコピー」で運べる大きさの上限。大きすぎると、途中の画像を作れない */
+/** JPEGに、撮った場所や機種などの情報（APP1）が付いているか */
+export function hasShotInfo(b) {
+  for (let p = 2; p + 4 <= b.length && b[p] === 0xff && b[p + 1] !== 0xda; p += 2 + (b[p + 2] << 8 | b[p + 3])) if (b[p + 1] === 0xe1) return true;
+  return false;
+}
+
+/** 「動くままコピー」「まとめてコピー」で運べる大きさの上限。大きすぎると、途中の画像を作れない */
 export const PACK_BYTES = 30 * 1024 * 1024;
 /**
  * ファイルの中身を、1粒（RGB）に3バイトずつ入れた画像の点に置き換える。元へ戻すのは paste.user.js の unpack。
  *   並び … 目印 'NGZ1'、説明の長さ（4バイト）、説明（JSON：name・type・size・sum）、中身
+ * いくつかをまとめて運ぶときの説明は { files:[{ name, type, size }], sum }。中身は、files の順につなげる
  * クリップボードには止まったPNGしか入らないので、GIFや動画はこの形で運ぶ。透明にすると色が変わるため、すべて不透明にする
  */
 export function packPixels(bytes, meta) {

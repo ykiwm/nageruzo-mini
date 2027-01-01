@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ナゲルゾーPから動くまま貼る
 // @namespace    https://ykiwm.github.io/nageruzo-mini/
-// @version      1.4
-// @description  ナゲルゾーP 小型版の「動くままコピー」でコピーしたGIFや動画を、貼り付けたときに元のファイルへ戻す。コピーした画像を貼るボタンと、選んで開いたサイトに文章を入れるボタンも出す
+// @version      1.5
+// @description  ナゲルゾーP 小型版の「動くままコピー」「まとめてコピー」でコピーした画像や動画を、貼り付けたときに元のファイルへ戻す。コピーした画像を貼るボタンと、選んで開いたサイトに文章を入れるボタンも出す
 // @match        https://bsky.app/*
 // @match        https://misskey.io/*
 // @match        https://*/share?*
@@ -68,7 +68,7 @@
   }
 
   /**
-   * 色の粒に置き換えたPNGから、元のファイルを取り出す。ナゲルゾーPの画像でなければ null、壊れていれば例外。
+   * 色の粒に置き換えたPNGから、元のファイルの並び [File] を取り出す。ナゲルゾーPの画像でなければ null、壊れていれば例外。
    * 粒の並べ方は lib.js の packPixels と対になっている。
    * canvas で読むと、Firefox の追跡よけが色をわずかに変えることがあるので、PNGを自分でほどく。
    */
@@ -113,10 +113,12 @@
     }
     const head = new DataView(out.buffer).getUint32(4);
     const meta = JSON.parse(new TextDecoder().decode(out.subarray(8, 8 + head)));
-    const data = out.slice(8 + head, 8 + head + meta.size);
+    const list = meta.files || [meta], total = list.reduce((n, f) => n + f.size, 0);   // files は「まとめてコピー」の物
+    const data = out.slice(8 + head, 8 + head + total);
     const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(n => n.toString(16).padStart(2, '0')).join('');
-    if (data.length !== meta.size || sum !== meta.sum) throw new Error('中身が合わない');
-    return new File([data], meta.name, { type: meta.type });
+    if (data.length !== total || sum !== meta.sum) throw new Error('中身が合わない');
+    let at = 0;
+    return list.map(f => new File([data.subarray(at, at += f.size)], f.name, { type: f.type }));
   }
 
   // 「このファイルが貼られた」という合図を作り直して、ページに渡す
@@ -134,12 +136,13 @@
     return took;
   }
 
-  // 貼り付けで受け取らないサイトのために持っているファイル
+  const label = files => (files.length > 1 ? `${files.length}個（${files[0].name} ほか）` : files[0].name);
+  // 貼り付けで受け取らないサイトのために持っているファイルの並び
   let held = null;
-  function hold(file) {
-    held = file;
-    say(`${file.name} を持っている。${CARA ? '投稿画面の画像のアイコン' : 'サイトの「画像を選ぶ」ボタン'}を押すと、選ぶ画面の代わりに入る。もう付いていれば「やめる」`, true,
-      [['やめる', () => { held = null; bar.remove(); }]]);
+  const QUIT = ['やめる', () => { held = null; bar.remove(); }];
+  function hold(files) {
+    held = files;
+    say(`${label(files)} を持っている。${CARA ? '投稿画面の画像のアイコン' : 'サイトの「画像を選ぶ」ボタン'}を押すと、選ぶ画面の代わりに入る。もう付いていれば「やめる」`, true, [QUIT]);
   }
   /** 選び口（input）が、その種類のファイルを受け取ると言っているか */
   function accepts(input, file) {
@@ -149,20 +152,23 @@
   /** 選ぶ画面が開く代わりに、持っているファイルを入れる。入れたら true */
   function feed(input) {
     if (!held || input.disabled) return false;
-    const file = held;
-    if (!accepts(input, file)) {
-      const kind = file.type.split('/')[1].toUpperCase();
-      say(`このボタンは ${kind} を受け取らないようだ。別のボタンがあれば、そちらを押してほしい`, true, [['やめる', () => { held = null; bar.remove(); }]]);
+    const fit = held.filter(f => accepts(input, f));
+    if (!fit.length) {
+      const kind = held[0].type.split('/')[1].toUpperCase();
+      say(`このボタンは ${kind} を受け取らないようだ。別のボタンがあれば、そちらを押してほしい`, true, [QUIT]);
       return false;
     }
-    held = null;
+    // 一度に1つしか受け取らない選び口には、押すたびに1つずつ渡す
+    const files = input.multiple ? fit : fit.slice(0, 1), rest = held.filter(f => !files.includes(f));
+    held = rest.length ? rest : null;
     // ボタンを押した後で受け取りの用意をするサイトもあるので、一呼吸おいて渡す
     setTimeout(() => {
-      const box = new DataTransfer(); box.items.add(file);
+      const box = new DataTransfer(); files.forEach(f => box.items.add(f));
       input.files = box.files;
       input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      say(`${file.name} を渡した`);
+      if (rest.length) say(`${label(files)} を渡した。残りの${rest.length}個は、もう一度「画像を選ぶ」ボタンを押すと入る`, true, [QUIT]);
+      else say(`${label(files)} を渡した`);
     }, 50);
     return true;
   }
@@ -184,10 +190,23 @@
   const BROKEN = 'コピーした中身が途中で変わっていて、元に戻せなかった。ナゲルゾーPでもう一度コピーしてほしい';
 
   /** ファイルを貼り付けとして渡す。入らなければ持っておき、「画像を選ぶ」ボタンを待つ */
-  function give(target, file, strings = []) {
-    if (!hand(target, [file], strings)) return hold(file);
+  function give(target, files, strings = []) {
+    // note の編集画面は、一度に1つずつ受け取る物とみなす
+    if (files.length > 1 && /(^|\.)note\.com$/.test(location.hostname)) return hand(target, files.slice(0, 1), []) ? step(files, 1) : hold(files);
+    if (!hand(target, files, strings)) return hold(files);
     // 受け取ったと答えても、付いたかどうかまでは分からない
-    say(`${file.name} を貼り付けた。付いていなければ「ボタンから入れる」`, true, [['ボタンから入れる', () => hold(file)], ['閉じる', () => bar.remove()]]);
+    const more = files.length > 1;
+    say(`${label(files)} を貼り付けた。${more ? '足りなければ「1つずつ貼る」、' : ''}付いていなければ「ボタンから入れる」`, true,
+      [...(more ? [['1つずつ貼る', () => step(files, 0)]] : []), ['ボタンから入れる', () => hold(files)], ['閉じる', () => bar.remove()]]);
+  }
+  /** i 番目から、押すたびに1つずつ貼り付ける */
+  function step(files, i) {
+    if (i >= files.length) return say(`${files.length}個の終わりまで来た`);
+    say(`${i ? `${i}個目まで済んだ。付いたのを見てから、` : ''}${i + 1}/${files.length}個目の ${files[i].name} を貼る`, true, [
+      ['貼る', () => (hand(spot(), [files[i]], []) ? step(files, i + 1) : hold(files.slice(i)))],
+      ['飛ばす', () => step(files, i + 1)],
+      ['残りをボタンから入れる', () => hold(files.slice(i))],
+      ['やめる', () => bar.remove()]]);
   }
 
   // 文章の欄。ボタンを押したり Firefox の確認が出たりするとカーソルが外れることがあるので、最後に触った欄を覚えておく
@@ -203,7 +222,7 @@
   // 長押しの「貼り付け」の代わり。クリップボードを直接読むので、Firefox が小さな「貼り付け」の確認を出す
   async function pull() {
     if (!navigator.clipboard?.read) return say('このFirefoxでは、ボタンから貼れない。画像のアイコンから選んでほしい');
-    let png, file;
+    let png, files;
     try {
       const item = (await navigator.clipboard.read()).find(i => i.types.includes('image/png'));
       if (!item) return say('コピーした画像が見つからない。読めるのは最後にコピーした物だけなので、画像をコピーし直してから、もう一度押してほしい');
@@ -212,12 +231,12 @@
       return say(e.name === 'NotAllowedError' ? '貼り付けが許されなかった。もう一度押して、出てきた「貼り付け」を選んでほしい' : `クリップボードを読めなかった（${e.name}）`);
     }
     say('貼り付けた画像を調べている…', true);
-    try { file = await unpack(png) || new File([png], 'image.png', { type: 'image/png' }); }
+    try { files = await unpack(png) || [new File([png], 'image.png', { type: 'image/png' })]; }
     catch { return say(BROKEN); }
     held = null;
     // Cara は貼り付けを受け取らない。文章の欄が無い画面でも、画像のボタンを待つ
-    const to = !CARA && near();
-    if (to) give(to, file); else hold(file);
+    const to = !CARA && spot();
+    if (to) give(to, files); else hold(files);
   }
 
   // まとめて開いたサイトに、届いた文章を入れる。{ t 文章, l 言語 }。open.user.js が無いか、このサイト宛ての物が無ければ null のまま
@@ -233,6 +252,8 @@
   /** 本文の欄。最後に触った欄が本文ならそれ、でなければ一番大きい物 */
   const body = () => (last && seen(last) && !aside(last) ? last
     : [...document.querySelectorAll(FIELD)].filter(el => seen(el) && !aside(el)).sort((a, b) => size(b) - size(a))[0]);
+  /** 画像を貼る先。題名の欄に触った後でも、本文の欄を選ぶ */
+  const spot = () => body() || near();
   /** カーソルが欄の外にあれば、欄の最後に置く */
   function caret(el) {
     if ('value' in el) { if (document.activeElement !== el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } return; }
@@ -294,22 +315,22 @@
   }
 
   addEventListener('paste', async ev => {
-    const d = ev.clipboardData, files = [...(d?.files || [])];
+    const d = ev.clipboardData, raw = [...(d?.files || [])];
     // 自分で作り直した合図（isTrusted でない物）には、もう触らない
-    if (!ev.isTrusted || files.length !== 1 || files[0].type !== 'image/png' || !here()) return;
+    if (!ev.isTrusted || raw.length !== 1 || raw[0].type !== 'image/png' || !here()) return;
     const strings = [...d.types].filter(t => t !== 'Files' && t.startsWith('text/')).map(t => [t, d.getData(t)]);
     const target = ev.composedPath()[0];
     ev.preventDefault(); ev.stopImmediatePropagation();
     say('貼り付けた画像を調べている…', true);
-    let file;
-    try { file = await unpack(files[0]); }
+    let files;
+    try { files = await unpack(raw[0]); }
     catch { return say(BROKEN); }
     held = null;
     if (direct()) {
-      if (!file) { bar.remove(); return hand(target, files, strings); }   // ふつうの画像は、そのまま渡す
-      hand(target, [file], []);
-      return say(`${file.name} を動くまま貼り付けた`);
+      if (!files) { bar.remove(); return hand(target, raw, strings); }   // ふつうの画像は、そのまま渡す
+      hand(target, files, []);
+      return say(`${label(files)} を貼り付けた`);
     }
-    give(target, file || files[0], file ? [] : strings);
+    give(target, files || raw, files ? [] : strings);
   }, true);
 })();

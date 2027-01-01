@@ -1,4 +1,4 @@
-import { packPixels } from './lib.js';
+import { packPixels, hasShotInfo, sizeOf, PACK_BYTES } from './lib.js';
 
 // 素材置き場：画像や動画の写しを、この端末のブラウザの中（IndexedDB）にしまう。文字用の保存場所には大きすぎるため分けてある
 // 1件の形：{ id, card:カードのid, at:足した順, name, blob:中身, th:見本（元が小さい画像と動画では null） }
@@ -40,10 +40,25 @@ export const thumb=async f=>f.type.startsWith('image/')&&f.size>5e5?draw(f,480,'
 /** コピーに使えるのは PNG だけなので、ほかの形の画像は PNG に直す */
 export const toPng=async f=>f.type==='image/png'?f:draw(f,Infinity,'image/png');
 /** GIFや動画を、中身を色の粒に置き換えたPNGにする。貼る側では paste.user.js が元に戻す */
-export async function toCarrier(f,name){
-  const bytes=new Uint8Array(await f.arrayBuffer());
+export const toCarrier=async(f,name)=>carry(new Uint8Array(await f.arrayBuffer()),{name,type:f.type,size:f.size});
+/** いくつかの素材を、1枚のPNGに包む。list は [{ blob, name }] */
+export async function toBundle(list){
+  const a=[];
+  for(const m of list)a.push(await ready(m));   // 大きな写真で重くならないよう、1つずつ用意する
+  const all=new Blob(a.map(f=>f.blob));
+  if(all.size>PACK_BYTES)throw Object.assign(new Error('大きすぎる'),{tell:`まとめてコピーできるのは合わせて${sizeOf(PACK_BYTES)}まで（今は${sizeOf(all.size)}）。数を減らしてほしい`});
+  return carry(new Uint8Array(await all.arrayBuffer()),{files:a.map(({name,blob})=>({name,type:blob.type,size:blob.size}))});
+}
+// 写真に付いた撮影場所などは、描き直して落とす。PNGとJPEG以外の止まった画像は、受け取るサイトが多いPNGにする
+async function ready({blob,name}){
+  const t=blob.type;
+  if(t==='image/jpeg')return {name,blob:hasShotInfo(new Uint8Array(await blob.arrayBuffer()))?await draw(blob,Infinity,t):blob};
+  if(t==='image/png'||t==='image/gif'||!t.startsWith('image/'))return {name,blob};
+  return {name:name.replace(/\.\w+$/,'')+'.png',blob:await toPng(blob)};
+}
+async function carry(bytes,meta){
   const sum=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
-  const {w,h,data}=packPixels(bytes,{name,type:f.type,size:bytes.length,sum});
+  const {w,h,data}=packPixels(bytes,{...meta,sum});
   const c=document.createElement('canvas');c.width=w;c.height=h;
   c.getContext('2d').putImageData(new ImageData(data,w,h),0,0);
   return toBlob(c,'image/png');

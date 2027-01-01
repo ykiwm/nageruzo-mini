@@ -78,6 +78,10 @@ function start() {
     const to = data.s.filter(s => s.l === l && !fills(s.u)).map(s => s.n);
     textBox(name, data.t[l], to.length ? `${to.join('・')}に貼り付ける` : '');
   }
+  if (data.p) {
+    $('#pics').hidden = false;
+    $('#pics').textContent = `画像を${data.p > 1 ? `${data.p}個まとめて` : ''}コピーしてある。ここで「コピー」を押すと押し出されるので、先に各サイトの「画像を貼る」を済ませる。`;
+  }
   if (data.n) textBox('名前（題名の欄に）', data.n, '', 1);
   $('#rest').onclick = openRest;
   $('#body').hidden = false; draw();
