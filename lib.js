@@ -60,6 +60,8 @@ export function siteUrl(v) {
   return webUrl(u.replaceAll('{text}', 'x')) ? u : '';
 }
 export const fills = u => u.includes('{text}');
+/** 「文章を入れる」ボタンが出るサイトか（open.user.js の @match と対） */
+export const takesText = u => !fills(u) && /^https:\/\/((discord|note|studio\.youtube)\.com|([^/]+\.)?(cara\.app|xfolio\.jp))\//.test(u);
 export const limitOf = u => (/^https:\/\/bsky\.app\//.test(u) ? 300 : 0);
 
 /**

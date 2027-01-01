@@ -1,6 +1,6 @@
 // 中継ページ。ナゲルゾーPで選んだ投稿先を受け取り、まとめて開く。文章のコピーもここでできる。
 // タブを開くのは Tampermonkey のスクリプト（open.user.js）。無ければ、1つずつ押して開く。
-import { readOpen, openUrl, fills } from './lib.js';
+import { readOpen, openUrl, fills, takesText } from './lib.js';
 
 const $ = s => document.querySelector(s), KEY = 'nageruzo-open-1';
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -21,14 +21,22 @@ function draw() {
   links.forEach((a, i) => { a.textContent = done.has(i) ? 'もう一度開く' : '開く'; a.closest('li').classList.toggle('ok', done.has(i)); });
   const n = left().length;
   $('#state').textContent = !n ? `${data.s.length}件を開いた。タブの一覧から移って投稿する` : done.size ? `残り${n}件` : `${n}件の投稿先が届いた`;
+  data.s.forEach((s, i) => {
+    const l = s.l === 'en' ? '英語' : '日本語';
+    links[i].closest('li').querySelector('.w').textContent = fills(s.u) ? '文章は入っている' : version() > 1 && takesText(s.u) ? `左下の「文章を入れる」で、${l}の文章が入る` : `${l}の文章を貼り付ける`;
+  });
   $('#more').hidden = !n || !ready();
   $('#rest').textContent = `${n}件をまとめて開く`;
 }
 
 // スクリプトとのやりとり。スクリプトは <html data-opener> の印で、いることを知らせる
-const ready = () => 'opener' in document.documentElement.dataset;
+const version = () => +document.documentElement.dataset.opener || 0;   // 1 は、文章を届けられない前の版
+const ready = () => version() > 0;
+// 開く直前に、{text} の無いサイトの文章を届けておく。読み直しただけでは届けない（新しいカードの文章を、古い物で上書きしないため）
+const send = () => dispatchEvent(new CustomEvent('nageruzo-texts', { detail: JSON.stringify(data.s.filter(s => !fills(s.u)).map(s => ({ u: s.u, l: s.l, t: data.t[s.l] }))) }));
 function openRest() {
   const a = left();
+  if (a.length) send();
   if (a.length) dispatchEvent(new CustomEvent('nageruzo-open', { detail: JSON.stringify(a.map(i => ({ i, u: links[i].href }))) }));
 }
 addEventListener('nageruzo-opened', e => {
@@ -61,10 +69,10 @@ function start() {
   for (const [i, s] of data.s.entries()) {
     const a = el('a', { className: 'btn go', target: '_blank', rel: 'noopener', href: openUrl(s.u, data.t[s.l], false) });
     a.setAttribute('aria-label', `${s.n}を開く`);
-    a.onclick = () => { done.add(i); keep(); draw(); };
+    a.onclick = () => { send(); done.add(i); keep(); draw(); };
     links.push(a);
     $('#sites').append(el('li', {}, el('div', { className: 'l1' }, el('strong', { textContent: s.n }), a),
-      el('p', { className: 'w', textContent: fills(s.u) ? '文章は入っている' : `${s.l === 'en' ? '英語' : '日本語'}の文章を貼り付ける` })));
+      el('p', { className: 'w' })));
   }
   for (const [l, name] of [['ja', '日本語'], ['en', '英語']]) if (data.t[l]) {
     const to = data.s.filter(s => s.l === l && !fills(s.u)).map(s => s.n);
@@ -75,7 +83,7 @@ function start() {
   $('#body').hidden = false; draw();
 
   // スクリプトの用意ができたら、初めの一度だけ自動で開く。控えを残せないときは、読み直しで二重に開かないよう、押してもらう
-  const go = () => { $('#noscript').hidden = true; draw(); if (!before && !done.size && keep()) openRest(); };
+  const go = () => { $('#noscript').hidden = true; $('#older').hidden = version() > 1; draw(); if (!before && !done.size && keep()) openRest(); };
   if (ready()) return go();
   addEventListener('nageruzo-opener', go, { once: true });
   setTimeout(() => { if (!ready() && left().length) { $('#noscript').hidden = false; $('#state').textContent = '下の「開く」を1つずつ押してほしい'; } }, 2500);

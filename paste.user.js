@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ナゲルゾーPから動くまま貼る
 // @namespace    https://ykiwm.github.io/nageruzo-mini/
-// @version      1.3
-// @description  ナゲルゾーP 小型版の「動くままコピー」でコピーしたGIFや動画を、貼り付けたときに元のファイルへ戻す。コピーした画像を貼るボタンも出す
+// @version      1.4
+// @description  ナゲルゾーP 小型版の「動くままコピー」でコピーしたGIFや動画を、貼り付けたときに元のファイルへ戻す。コピーした画像を貼るボタンと、選んで開いたサイトに文章を入れるボタンも出す
 // @match        https://bsky.app/*
 // @match        https://misskey.io/*
 // @match        https://*/share?*
@@ -13,6 +13,7 @@
 // @match        https://*.xfolio.jp/*
 // @match        https://note.com/*
 // @match        https://editor.note.com/*
+// @match        https://studio.youtube.com/*
 // @grant        none
 // @noframes
 // @run-at       document-start
@@ -24,6 +25,7 @@
 //   Bluesky・Misskey … 貼り付けでそのまま入る
 //   ほかのサイト     … 貼り付けで入らなければファイルを持っておき、サイトの「画像を選ぶ」ボタンが押されたときに、選ぶ画面の代わりに渡す
 //   どのサイトでも   … 長押しで「貼り付け」が出ないときのために、「画像を貼る」ボタンも出す。ふつうにコピーした画像でもよい
+//   文章             … まとめて開いたサイトでは、open.user.js から届いた文章を入れる「文章を入れる」ボタンも出す（YouTubeではこれだけ）
 // ほかのサイトを足すときは、Tampermonkey の「ユーザーによるマッチ」にそのURLを書けばよい。ボタンも出る。
 (() => {
   'use strict';
@@ -32,7 +34,7 @@
   const KNOWN = /(^|\.)(discord\.com|cara\.app|xfolio\.jp|note\.com)$/;
   // 「/share?」で開いた知らないサイトには、中で画面が移っても手を出さない
   const viaShare = location.pathname.startsWith('/share');
-  const here = () => direct() || KNOWN.test(location.hostname) || !viaShare;
+  const here = () => location.hostname !== 'studio.youtube.com' && (direct() || KNOWN.test(location.hostname) || !viaShare);
 
   const CARA = /(^|\.)cara\.app$/.test(location.hostname);
 
@@ -196,7 +198,7 @@
     const el = ev.composedPath()[0];
     if (el instanceof Element) last = el.closest(FIELD) || last;
   }, true);
-  const field = () => (last && seen(last) ? last : [...document.querySelectorAll(FIELD)].find(seen));
+  const near = () => (last && seen(last) ? last : [...document.querySelectorAll(FIELD)].find(seen));
 
   // 長押しの「貼り付け」の代わり。クリップボードを直接読むので、Firefox が小さな「貼り付け」の確認を出す
   async function pull() {
@@ -214,22 +216,79 @@
     catch { return say(BROKEN); }
     held = null;
     // Cara は貼り付けを受け取らない。文章の欄が無い画面でも、画像のボタンを待つ
-    const to = !CARA && field();
+    const to = !CARA && near();
     if (to) give(to, file); else hold(file);
   }
+
+  // まとめて開いたサイトに、届いた文章を入れる。{ t 文章, l 言語 }。open.user.js が無いか、このサイト宛ての物が無ければ null のまま
+  let words = null;
+  addEventListener('nageruzo-text', ev => { try { words = JSON.parse(ev.detail); } catch { /* 読めない物は捨てる */ } });
+  dispatchEvent(new CustomEvent('nageruzo-want'));
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const read = el => ('value' in el ? el.value : el.innerText);
+  const squeeze = s => s.replace(/[\s\u200b\ufeff]+/g, '');
+  // 題名や検索の欄は、本文と間違えない
+  const aside = el => /タイトル|題名|検索|title|search/i.test(['aria-label', 'placeholder', 'data-placeholder', 'name', 'id'].map(k => el.getAttribute(k) || '').join(' '));
+  const size = el => { const r = el.getBoundingClientRect(); return r.width * r.height; };
+  /** 本文の欄。最後に触った欄が本文ならそれ、でなければ一番大きい物 */
+  const body = () => (last && seen(last) && !aside(last) ? last
+    : [...document.querySelectorAll(FIELD)].filter(el => seen(el) && !aside(el)).sort((a, b) => size(b) - size(a))[0]);
+  /** カーソルが欄の外にあれば、欄の最後に置く */
+  function caret(el) {
+    if ('value' in el) { if (document.activeElement !== el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } return; }
+    const sel = getSelection(), inside = document.activeElement === el && sel.rangeCount && el.contains(sel.anchorNode);
+    if (inside) return;
+    el.focus();
+    sel.selectAllChildren(el); sel.collapseToEnd();
+  }
+  async function write(again) {
+    const el = body(), text = words.t;
+    if (!el) return say('文章の欄が見つからない。投稿の画面を開き、文章の欄を一度押してから、もう一度押してほしい');
+    const old = read(el);
+    if (!again && squeeze(old).includes(squeeze(text).slice(0, 40))) {
+      return say('同じ文章が、もう入っているようだ', true, [['それでも入れる', () => write(true)], ['閉じる', () => bar.remove()]]);
+    }
+    caret(el);
+    await wait(150);   // 編集部品が、カーソルの場所を知るのを待つ
+    const now = () => (el.isConnected ? el : body() || el);
+    if ('value' in el) {
+      document.execCommand('insertText', false, text);
+      if (el.value === old) {
+        el.setRangeText(text, el.selectionStart, el.selectionEnd, 'end');
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      }
+    } else {
+      // 編集部品は、自分で受け取らない書き込みをされると壊れることがある。先に貼り付けとして渡し、受け取らないときだけ直に書く
+      const took = hand(el, [], [['text/plain', text]]);
+      await wait(150);
+      if (!took && read(now()) === old) document.execCommand('insertText', false, text);
+    }
+    await wait(200);
+    const got = read(now());
+    if (got === old) return say('このサイトは、ボタンからの文章を受け取らなかった。中継ページで「コピー」して、貼り付けてほしい');
+    dispatchEvent(new CustomEvent('nageruzo-used'));
+    if ('value' in el && !squeeze(got).includes(squeeze(text))) return say('途中までしか入っていない。このサイトの字数の上限を確かめてほしい');
+    const head = [...text.trim().split('\n')[0]];
+    say(`${words.l === 'en' ? '英語' : '日本語'}の文章「${head.slice(0, 12).join('')}${head.length > 12 ? '…' : ''}」を入れた`);
+  }
+
   {
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:12px;bottom:96px;z-index:2147483646;display:flex;gap:4px;pointer-events:none';
     let gone = false;
     const x = button('×', () => { gone = true; box.remove(); });
-    x.setAttribute('aria-label', '「画像を貼る」を、読み直すまで隠す');
-    box.append(button('画像を貼る', pull), x);
+    x.setAttribute('aria-label', 'このボタンを、読み直すまで隠す');
+    let busy = false;   // 続けて押されても、二重に入れない
+    const put = button('文章を入れる', async () => { if (busy) return; busy = true; try { await write(); } finally { busy = false; } });
+    const pic = button('画像を貼る', pull);
+    box.append(put, pic, x);
     // 読むだけの画面が多いサイトでは、文章の欄があるときだけ出す
-    const wanted = () => here() && (!(direct() || /(^|\.)note\.com$/.test(location.hostname)) || !!field());
+    const wanted = () => here() && (!(direct() || /(^|\.)note\.com$/.test(location.hostname)) || !!near());
     // サイトが画面を描き終えてから置く。描き直しで消されたら、また置く
     setInterval(() => {
       if (gone || document.readyState !== 'complete') return;
-      const want = wanted();
+      const image = wanted(), want = image || !!words;
+      pic.style.display = image ? '' : 'none'; put.style.display = words ? '' : 'none';
       if (want !== box.isConnected) want ? document.documentElement.append(box) : box.remove();
     }, 1000);
   }
